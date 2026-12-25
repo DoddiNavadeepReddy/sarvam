@@ -10,7 +10,7 @@ import json
 import os
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -46,6 +46,7 @@ app.mount("/static", StaticFiles(directory=str(BASE / "static")), name="static")
 class PlanIn(BaseModel):
     script: str = Field(min_length=1)
     language_code: str = "hi-IN"
+    splitter: str = "sarvam"  # "sarvam" = Sarvam 105B, "open" = open-weight model from Token Factory
 
 
 class Beat(BaseModel):
@@ -69,6 +70,16 @@ class VoteIn(BaseModel):
     verdict: str  # ok | ignored | leaked
 
 
+class TranslateIn(BaseModel):
+    text: str = Field(min_length=1)
+    target_language_code: str
+    source_language_code: str = "auto"
+
+
+class RoundtripIn(BaseModel):
+    clip_id: str
+
+
 @app.get("/")
 def index() -> FileResponse:
     return FileResponse(BASE / "static" / "index.html")
@@ -86,8 +97,9 @@ def health() -> dict:
 
 @app.post("/api/plan")
 def plan(body: PlanIn) -> dict:
+    model = sarvam_client.OPEN_MODEL if body.splitter == "open" else None
     try:
-        return {"beats": sarvam_client.plan_beats(body.script, body.language_code)}
+        return {"beats": sarvam_client.plan_beats(body.script, body.language_code, model=model)}
     except sarvam_client.SarvamError as e:
         raise HTTPException(status_code=502, detail=str(e))
 
@@ -154,3 +166,74 @@ def atlas_vote(body: VoteIn) -> dict:
     if body.verdict not in ("ok", "ignored", "leaked"):
         raise HTTPException(status_code=400, detail="verdict must be ok, ignored or leaked")
     return store.add_vote(body.entry_id, body.verdict)
+
+
+@app.post("/api/translate")
+def translate(body: TranslateIn) -> dict:
+    try:
+        return {"text": sarvam_client.translate_text(body.text, body.target_language_code, body.source_language_code)}
+    except sarvam_client.SarvamError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.post("/api/roundtrip")
+def roundtrip(body: RoundtripIn) -> dict:
+    """Speak a rendered clip back with Saaras and list the words it did not hear."""
+    clip = store.get_clip(body.clip_id)
+    if not clip:
+        raise HTTPException(status_code=404, detail="unknown clip id")
+    path = MEDIA / Path(clip["audio_file"]).name
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="audio file is missing for this clip")
+    try:
+        transcript = sarvam_client.transcribe(path, clip["language_code"])
+    except sarvam_client.SarvamError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    missing = sarvam_client.missing_words(clip["text"], transcript)
+    match = sarvam_client.match_ratio(clip["text"], transcript)
+    store.add_roundtrip(clip["id"], transcript, match, missing)
+    return {"transcript": transcript, "missing": missing, "match": match}
+
+
+class PrismIn(BaseModel):
+    text: str = Field(min_length=1)
+
+
+UPLOADS = MEDIA / "uploads"
+UPLOADS.mkdir(exist_ok=True)
+
+
+async def _save_upload(file: UploadFile) -> Path:
+    name = Path(file.filename or "upload.bin").name
+    dest = UPLOADS / name
+    dest.write_bytes(await file.read())
+    return dest
+
+
+@app.post("/api/prism")
+def prism(body: PrismIn) -> dict:
+    """Sarvam Prism picks the tag that fits a beat, or says none is needed."""
+    try:
+        return sarvam_client.prism_tag(body.text)
+    except sarvam_client.SarvamError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.post("/api/dictate")
+async def dictate(file: UploadFile = File(...), language_code: str = Form("auto")) -> dict:
+    """Dictate a voice note into the script box (30 s or less)."""
+    dest = await _save_upload(file)
+    try:
+        return sarvam_client.dictate(dest, language_code)
+    except sarvam_client.SarvamError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.post("/api/document")
+async def document(file: UploadFile = File(...), language: str = Form("en-IN")) -> dict:
+    """Document AI Parse: a PDF or photo becomes the script."""
+    dest = await _save_upload(file)
+    try:
+        return {"text": sarvam_client.parse_document(dest, language)}
+    except sarvam_client.SarvamError as e:
+        raise HTTPException(status_code=502, detail=str(e))

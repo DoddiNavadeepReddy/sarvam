@@ -15,16 +15,41 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import os
 import re
+import time
+import zipfile
 from pathlib import Path
 
 import httpx
 
+
+def load_dotenv(path: Path | None = None) -> None:
+    """Read .env next to this file into os.environ (no extra dependency).
+
+    Called on import so every entry point — the app and atlas.py — gets the key.
+    """
+    env = path or (Path(__file__).resolve().parent / ".env")
+    if not env.exists():
+        return
+    for line in env.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+load_dotenv()
+
 BASE_URL = os.getenv("SARVAM_BASE_URL", "https://api.sarvam.ai")
 LLM_MODEL = os.getenv("SARVAM_LLM_MODEL", "sarvam-105b")
+OPEN_MODEL = os.getenv("SARVAM_OPEN_MODEL", "glm5.3")
 TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "latest-tts-model")
+STT_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
+TRANSLATE_MODEL = os.getenv("SARVAM_TRANSLATE_MODEL", "mayura:v1")
 MAX_CHARS = int(os.getenv("SARVAM_TTS_MAX_CHARS", "500"))
 TAGS = [t.strip() for t in os.getenv("SARVAM_TAGS", "[LAUGH],[SIGH],[WHISPER],[HAPPY],[SAD]").split(",") if t.strip()]
 
@@ -91,11 +116,12 @@ def _extract_json_array(content: str) -> list[dict]:
     return data
 
 
-def plan_beats(script: str, language_code: str) -> list[dict]:
-    """Ask Sarvam 105B for a list of beats, each tagged and under the limit.
+def plan_beats(script: str, language_code: str, model: str | None = None) -> list[dict]:
+    """Ask a Sarvam-hosted chat model for a list of beats, each tagged and under the limit.
 
-    Returns [{"text": "..."}]. If the model reply cannot be parsed we fall back
-    to plain sentence splitting, so the app still works.
+    `model` lets you switch between Sarvam 105B (default) and an open-weight model
+    from Token Factory. Returns [{"text": "..."}]. If the model reply cannot be
+    parsed we fall back to plain sentence splitting, so the app still works.
     """
     script = script.strip()
     if not script:
@@ -115,7 +141,7 @@ def plan_beats(script: str, language_code: str) -> list[dict]:
         f"{BASE_URL}/v2/chat/completions",
         headers=_headers(),
         json={
-            "model": LLM_MODEL,
+            "model": model or LLM_MODEL,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": f"language_code: {language_code}\n\n{script}"},
@@ -187,9 +213,169 @@ def synthesize(text: str, language_code: str, speaker: str = "") -> tuple[Path, 
 def health() -> dict:
     return {
         "tts_model": TTS_MODEL,
+        "stt_model": STT_MODEL,
+        "translate_model": TRANSLATE_MODEL,
         "llm_model": LLM_MODEL,
+        "open_model": OPEN_MODEL,
         "max_chars": MAX_CHARS,
         "tags": TAGS,
         "has_key": bool(os.getenv("SARVAM_API_KEY", "").strip()),
         "default_speaker": os.getenv("SARVAM_SPEAKER", ""),
     }
+
+
+# --------------------------------------------------------------------------
+# 3. Translate the script (Mayura)
+# --------------------------------------------------------------------------
+
+def translate_text(text: str, target_language_code: str, source_language_code: str = "auto") -> str:
+    """Translate a script so the same voiceover can be made in another language."""
+    resp = httpx.post(
+        f"{BASE_URL}/translate",
+        headers=_headers(),
+        json={
+            "input": text[:1000],
+            "source_language_code": source_language_code,
+            "target_language_code": target_language_code,
+            "model": TRANSLATE_MODEL,
+            "mode": "modern-colloquial",
+        },
+        timeout=120,
+    )
+    _raise_for(resp)
+    return resp.json()["translated_text"]
+
+
+# --------------------------------------------------------------------------
+# 4. Round-trip check: speak it back with Saaras and see what words survived
+# --------------------------------------------------------------------------
+
+_TAG_RE = re.compile(r"\[[A-Za-z ]+\]")
+_WORD_RE = re.compile(r"[\w\u0900-\u0DFF]+", re.UNICODE)
+
+
+def words(text: str) -> list[str]:
+    """Lowercased words with tag tokens and punctuation removed."""
+    return [w.lower() for w in _WORD_RE.findall(_TAG_RE.sub(" ", text))]
+
+
+def transcribe(audio_path: str | Path, language_code: str) -> str:
+    """Speech to text with Saaras (REST, multipart). Clips must be 30 s or less."""
+    with open(audio_path, "rb") as f:
+        resp = httpx.post(
+            f"{BASE_URL}/speech-to-text",
+            headers={"api-subscription-key": api_key()},
+            files={"file": (Path(audio_path).name, f, "audio/wav")},
+            data={"model": STT_MODEL, "language_code": language_code, "mode": "transcribe"},
+            timeout=180,
+        )
+    _raise_for(resp)
+    return resp.json().get("transcript", "")
+
+
+def missing_words(expected: str, heard: str) -> list[str]:
+    """Words in the script that the speech-to-text did not hear at all."""
+    heard_set = set(words(heard))
+    return [w for w in words(expected) if w not in heard_set]
+
+
+def match_ratio(expected: str, heard: str) -> float:
+    exp = words(expected)
+    if not exp:
+        return 1.0
+    return round(1 - len(missing_words(expected, heard)) / len(exp), 2)
+
+
+# --------------------------------------------------------------------------
+# 5. Sarvam Prism: which tag fits this beat? (decisions API)
+# --------------------------------------------------------------------------
+
+def prism_tag(text: str) -> dict:
+    """Ask Sarvam Prism to choose a sound tag (or 'none') for one beat."""
+    criteria = {t: f"the speaker makes the {t} sound while saying the line" for t in TAGS}
+    criteria["none"] = "the line needs no sound tag"
+    resp = httpx.post(
+        f"{BASE_URL}/v2/systemone",
+        headers=_headers(),
+        json={
+            "model": "sarvam-prism",
+            "state": text,
+            "questions": {
+                "tag": {
+                    "type": "choice",
+                    "instructions": "Which sound tag, if any, fits this line best?",
+                    "criteria": criteria,
+                }
+            },
+        },
+        timeout=120,
+    )
+    _raise_for(resp)
+    answer = resp.json()["answers"]["tag"]
+    return {"tag": answer.get("choice", "none"), "confidence": answer.get("confidence", 0.0)}
+
+
+# --------------------------------------------------------------------------
+# 6. Dictate: a voice note becomes the script
+# --------------------------------------------------------------------------
+
+def dictate(audio_path: str | Path, language_code: str = "auto") -> dict:
+    """Dictate a clip of 30 s or less into finished text."""
+    with open(audio_path, "rb") as f:
+        resp = httpx.post(
+            f"{BASE_URL}/v2/dictate",
+            headers={"api-subscription-key": api_key()},
+            files={"file": (Path(audio_path).name, f, "audio/wav")},
+            data={"language_code": language_code, "mode": "codemix"},
+            timeout=180,
+        )
+    _raise_for(resp)
+    body = resp.json()
+    return {"text": body.get("text", ""), "transcript": body.get("transcript", "")}
+
+
+# --------------------------------------------------------------------------
+# 7. Document AI: a PDF or photo becomes the script
+# --------------------------------------------------------------------------
+
+def parse_document(path: str | Path, language: str = "en-IN", poll_seconds: float = 3.0, max_polls: int = 60) -> str:
+    """Submit a Parse job, wait for it, and return the Markdown text."""
+    with open(path, "rb") as f:
+        resp = httpx.post(
+            f"{BASE_URL}/doc-ai/v1/job/parse",
+            headers={"api-subscription-key": api_key()},
+            files={"file": (Path(path).name, f, "application/pdf")},
+            data={"language": language, "output_format": "md", "content_type": "printed"},
+            timeout=180,
+        )
+    _raise_for(resp)
+    job_id = resp.json()["job_id"]
+    auth = {"api-subscription-key": api_key()}
+
+    for _ in range(max_polls):
+        st = httpx.get(f"{BASE_URL}/doc-ai/v1/job/{job_id}/status", headers=auth, timeout=60)
+        _raise_for(st)
+        status = st.json().get("status")
+        if status in ("completed", "partially_completed"):
+            break
+        if status in ("failed", "rejected"):
+            raise SarvamError(f"Document AI job {job_id} ended as {status}: {st.text[:300]}")
+        time.sleep(poll_seconds)
+    else:
+        raise SarvamError(f"Document AI job {job_id} did not finish after {max_polls} checks")
+
+    dl = httpx.get(f"{BASE_URL}/doc-ai/v1/job/{job_id}/download-url", headers=auth, timeout=60)
+    _raise_for(dl)
+    body = dl.json()
+    url = body.get("url") or (body.get("data") or {}).get("url")
+    if not url:
+        raise SarvamError(f"No download url in the response: {dl.text[:200]}")
+
+    z = httpx.get(url, timeout=180)
+    if z.status_code >= 400:
+        raise SarvamError(f"Document AI download failed with HTTP {z.status_code}")
+    with zipfile.ZipFile(io.BytesIO(z.content)) as zf:
+        names = [n for n in zf.namelist() if n.lower().endswith((".md", ".markdown", ".txt"))]
+        if not names:
+            raise SarvamError(f"No markdown file in the parse output: {zf.namelist()[:10]}")
+        return zf.read(names[0]).decode("utf-8", errors="replace")
