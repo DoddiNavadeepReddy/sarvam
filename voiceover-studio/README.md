@@ -75,3 +75,9 @@ Credit notes
 One TTS call per beat; every repeat of the same beat is served from the disk cache.
 A full Tag Atlas sweep is languages × tags calls (11 × 5 = 55 by default).
 The 105B call is one request per script.
+
+### Song mode (/songs)
+
+Search a song by name or a lyric line (LRCLIB), take its timed lyrics, translate them with Mayura
+if needed, render each line with Bulbul, and play the lines in sync with a copy of the song you
+already own. Timings come from LRCLIB; the song audio is never uploaded.

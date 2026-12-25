@@ -71,6 +71,19 @@ def test_synthesize_rejects_text_over_limit(monkeypatch):
     with pytest.raises(sarvam_client.SarvamError):
         sarvam_client.synthesize("x" * 61, "hi-IN")
 
+def test_parse_lrc_and_search(monkeypatch):
+    import songs
+    lines = songs.parse_lrc("[00:12.50] first line\n[01:05.00] second line\n[ar: someone]")
+    assert lines == [{"time": 12.5, "text": "first line"}, {"time": 65.0, "text": "second line"}]
+
+    class R:
+        status_code = 200
+        def json(self): return [{"id": 1, "trackName": "T", "artistName": "A", "duration": 200,
+                                 "syncedLyrics": "[00:01.00] hi"}]
+    monkeypatch.setattr(songs.httpx, "get", lambda *a, **k: R())
+    hits = songs.search("T")
+    assert hits[0]["title"] == "T"
+    assert songs.pick_best(hits)["syncedLyrics"] == "[00:01.00] hi"
 
 def test_synthesize_surfaces_api_error(monkeypatch):
     monkeypatch.setattr(sarvam_client.httpx, "post", lambda *a, **k: FakeResp(status=400, text="bad model id"))

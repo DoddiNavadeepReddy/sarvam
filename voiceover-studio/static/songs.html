@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Song mode — Voiceover Studio</title>
+<style>
+  body { margin:0; background:#f6f7fa; color:#14181f; font:15px/1.5 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 64px; }
+  h1 { font-size: 22px; margin: 8px 0 2px; }
+  .sub { color:#5b6472; margin:0 0 16px; font-size:13px; }
+  .card { background:#fff; border:1px solid #dfe3ea; border-radius:12px; padding:14px; margin-bottom:14px; }
+  input, select, button { font:inherit; padding:8px 10px; border-radius:8px; border:1px solid #dfe3ea; }
+  button { background:#2f4bff; color:#fff; border-color:#2f4bff; cursor:pointer; }
+  button.ghost { background:#fff; color:#14181f; border-color:#dfe3ea; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .line { border-top:1px solid #eef0f4; padding:8px 0; }
+  .t { font-family:ui-monospace,monospace; color:#5b6472; font-size:12px; }
+  .err { color:#c2410c; font-size:13px; white-space:pre-wrap; }
+  a { color:#2f4bff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Song mode</h1>
+  <p class="sub">Type a song name or a lyric line. We fetch its timed lyrics, render them in your language, and play them in order. <a href="/">Back to the studio</a></p>
+
+  <div class="card">
+    <div class="row">
+      <input id="q" placeholder="Song name or a lyric line" style="flex:1 1 260px;">
+      <button id="searchBtn">Search</button>
+    </div>
+    <div id="results" style="margin-top:10px;"></div>
+    <p id="status" class="err"></p>
+  </div>
+
+  <div class="card" id="lineCard" style="display:none;">
+    <div class="row">
+      <select id="lang">
+        <option value="te-IN">Telugu (te-IN)</option>
+        <option value="hi-IN">Hindi (hi-IN)</option>
+        <option value="en-IN">English (en-IN)</option>
+        <option value="bn-IN">Bengali (bn-IN)</option>
+        <option value="ta-IN">Tamil (ta-IN)</option>
+        <option value="kn-IN">Kannada (kn-IN)</option>
+        <option value="ml-IN">Malayalam (ml-IN)</option>
+        <option value="mr-IN">Marathi (mr-IN)</option>
+        <option value="gu-IN">Gujarati (gu-IN)</option>
+        <option value="pa-IN">Punjabi (pa-IN)</option>
+        <option value="od-IN">Odia (od-IN)</option>
+      </select>
+      <input id="speaker" placeholder="voice (optional)" style="flex:1 1 140px;">
+      <button id="translateBtn" class="ghost">Translate lines</button>
+      <button id="renderBtn">Render lines</button>
+      <button id="playBtn" class="ghost" disabled>Play in sync</button>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <label>Your own copy of the song (optional): <input id="songFile" type="file" accept="audio/*"></label>
+      <audio id="songAudio" controls style="flex:1 1 220px;"></audio>
+    </div>
+    <div id="lines" style="margin-top:10px;"></div>
+  </div>
+</main>
+<script>
+let lines = [], clips = [], timers = [], playing = false;
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const say = (m, ok) => { $("status").textContent = m || ""; $("status").style.color = ok ? "#15803d" : "#c2410c"; };
+const fmt = t => Math.floor(t/60) + ":" + String(Math.floor(t%60)).padStart(2,"0");
+
+async function post(url, body) {
+  const r = await fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || ("HTTP " + r.status));
+  return d;
+}
+
+$("searchBtn").onclick = async () => {
+  const q = $("q").value.trim(); if (!q) return;
+  say("Searching…", true);
+  try {
+    const d = await post("/api/song/search", {q});
+    $("results").innerHTML = d.results.map((r, i) =>
+      `<div class="line"><button class="ghost" data-i="${i}">${esc(r.title)} — ${esc(r.artist)}</button>
+       <span class="t">${r.lines.length ? r.lines.length + " timed lines" : "no timed lyrics"}</span></div>`
+    ).join("") || "No match.";
+    $("results").querySelectorAll("button").forEach(b => b.onclick = () => {
+      lines = d.results[+b.dataset.i].lines;
+      if (!lines.length) { say("This track has no timed lyrics."); return; }
+      $("lineCard").style.display = "block";
+      $("lines").innerHTML = lines.map(l => `<div class="line"><span class="t">${fmt(l.time)}</span> · ${esc(l.text)}</div>`).join("");
+      say("Loaded " + lines.length + " lines. Pick a language and press Render lines.", true);
+    });
+  } catch (e) { say(e.message); }
+};
+
+$("translateBtn").onclick = async () => {
+  if (!lines.length) return;
+  say("Translating " + lines.length + " lines…", true);
+  try {
+    const d = await post("/api/song/lines", {lines, target_language_code: $("lang").value});
+    lines = d.lines;
+    $("lines").innerHTML = lines.map(l => `<div class="line"><span class="t">${fmt(l.time)}</span> · ${esc(l.text)}</div>`).join("");
+    say("Translated. Now press Render lines.", true);
+  } catch (e) { say(e.message); }
+};
+
+$("renderBtn").onclick = async () => {
+  if (!lines.length) return;
+  say("Rendering " + lines.length + " lines…", true);
+  try {
+    const d = await post("/api/song/render", {lines, language_code: $("lang").value, speaker: $("speaker").value});
+    clips = d.lines;
+    $("lines").innerHTML = clips.map(c =>
+      `<div class="line"><span class="t">${fmt(c.time)}</span> · ${esc(c.text)}<audio class="clip" preload="none" controls src="${c.audio_file}"></audio></div>`
+    ).join("");
+    $("playBtn").disabled = false;
+    say("Rendered. Press Play in sync — start your own copy of the song first if you loaded one.", true);
+  } catch (e) { say(e.message); }
+};
+
+$("playBtn").onclick = () => {
+  if (playing) {
+    timers.forEach(clearTimeout); timers = [];
+    document.querySelectorAll(".clip").forEach(a => a.pause());
+    playing = false; $("playBtn").textContent = "Play in sync"; return;
+  }
+  const song = $("songAudio");
+  if (song.src) { song.currentTime = 0; song.play(); }
+  clips.forEach((c, i) => timers.push(setTimeout(() => {
+    document.querySelectorAll(".clip")[i].play();
+  }, c.time * 1000)));
+  playing = true; $("playBtn").textContent = "Stop";
+};
+
+$("songFile").onchange = (e) => {
+  const f = e.target.files[0];
+  if (f) $("songAudio").src = URL.createObjectURL(f);
+};
+</script>
+</body>
+</html>

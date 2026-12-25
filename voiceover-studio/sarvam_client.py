@@ -130,12 +130,16 @@ def plan_beats(script: str, language_code: str, model: str | None = None) -> lis
     system = (
         "You prepare a voiceover script for an expressive Indian-language TTS model. "
         "Split the user's script into beats of at most {limit} characters each. "
+        "The text is in language {lang}; keep every beat in that language and script. "
+
         "Each beat must be one short sentence or clause, in the same language and script as the input. "
         "You may place one of these tags at the start of a beat where it fits: {tags}. "
         "Never invent a tag, never put a tag in the middle of a word, never change the meaning. "
+        
         "Keep every word the user wrote. "
         'Reply with JSON only, no prose: [{{"text": "..."}}, {{"text": "..."}}]'
-    ).format(limit=MAX_CHARS, tags=" ".join(TAGS))
+       ).format(limit=MAX_CHARS, tags=" ".join(TAGS), lang=language_code)
+
 
     resp = httpx.post(
         f"{BASE_URL}/v2/chat/completions",
@@ -144,17 +148,19 @@ def plan_beats(script: str, language_code: str, model: str | None = None) -> lis
             "model": model or LLM_MODEL,
             "messages": [
                 {"role": "system", "content": system},
-                {"role": "user", "content": f"language_code: {language_code}\n\n{script}"},
+                {"role": "user", "content": script},
             ],
             "temperature": 0.3,
         },
         timeout=180,
     )
     _raise_for(resp)
+    
     content = resp.json()["choices"][0]["message"]["content"]
 
     try:
         raw = _extract_json_array(content)
+        
         beats = [str(b.get("text", "")).strip() for b in raw if isinstance(b, dict)]
         beats = [b for b in beats if b]
         if not beats:

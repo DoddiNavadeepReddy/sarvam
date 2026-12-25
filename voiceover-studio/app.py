@@ -14,10 +14,12 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+import songs
 
 import report
 import sarvam_client
 import store
+# python -c "import app"
 
 BASE = Path(__file__).parent
 MEDIA = BASE / "media"
@@ -79,16 +81,66 @@ class TranslateIn(BaseModel):
 class RoundtripIn(BaseModel):
     clip_id: str
 
+class SongSearchIn(BaseModel):
+    q: str = Field(min_length=1)
+
+
+class SongLinesIn(BaseModel):
+    lines: list[dict]
+    target_language_code: str
+
+
+class SongRenderIn(BaseModel):
+    lines: list[dict]           # [{"time": 12.5, "text": "..."}]
+    language_code: str = "te-IN"
+    speaker: str = ""
+
+
+@app.post("/api/song/search")
+def song_search(body: SongSearchIn) -> dict:
+    try:
+        hits = songs.search(body.q)
+    except songs.SongError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    for h in hits:
+        h["lines"] = songs.parse_lrc(h["syncedLyrics"]) if h.get("syncedLyrics") else []
+    return {"results": hits}
+
+
+@app.post("/api/song/lines")
+def song_lines(body: SongLinesIn) -> dict:
+    out = []
+    for line in body.lines:
+        try:
+            text = sarvam_client.translate_text(line["text"], body.target_language_code)
+        except sarvam_client.SarvamError as e:
+            raise HTTPException(status_code=502, detail=str(e))
+        out.append({"time": line["time"], "text": text})
+    return {"lines": out}
+
+
+@app.post("/api/song/render")
+def song_render(body: SongRenderIn) -> dict:
+    speaker = body.speaker.strip() or os.getenv("SARVAM_SPEAKER", "")
+    out = []
+    for line in body.lines:
+        try:
+            path, from_cache = sarvam_client.synthesize(line["text"], body.language_code, speaker)
+        except sarvam_client.SarvamError as e:
+            raise HTTPException(status_code=502, detail=str(e))
+        out.append({"time": line["time"], "text": line["text"],
+                    "audio_file": f"/media/{path.name}", "from_cache": from_cache})
+    return {"lines": out}
+
 
 @app.get("/")
 def index() -> FileResponse:
     return FileResponse(BASE / "static" / "index.html")
 
 
-@app.get("/atlas")
-def atlas_page() -> FileResponse:
-    return FileResponse(BASE / "static" / "atlas.html")
-
+@app.get("/songs")
+def songs_page() -> FileResponse:
+    return FileResponse(BASE / "static" / "songs.html")
 
 @app.get("/api/health")
 def health() -> dict:
