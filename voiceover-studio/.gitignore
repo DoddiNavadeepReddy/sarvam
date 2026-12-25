@@ -1,0 +1,7 @@
+.env
+media/
+data/
+atlas.json
+__pycache__/
+.venv/
+*.pyc

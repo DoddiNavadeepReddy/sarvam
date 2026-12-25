@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tag Atlas — Bulbul beta listening lab</title>
+<style>
+  body { margin:0; background:#f6f7fa; color:#14181f; font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 20px 16px 64px; }
+  h1 { font-size: 22px; margin: 8px 0 2px; }
+  .sub { color:#5b6472; margin: 0 0 16px; font-size: 13px; }
+  .card { background:#fff; border:1px solid #dfe3ea; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  .entry { border-top:1px solid #eef0f4; padding: 10px 0; }
+  .entry:first-child { border-top:0; }
+  .tag { font-weight:700; font-family: ui-monospace, monospace; font-size: 13px; }
+  .text { color:#5b6472; font-size: 13px; margin: 2px 0 6px; }
+  audio { width: 100%; }
+  .votes { display:flex; gap:8px; margin-top:6px; flex-wrap: wrap; align-items:center; }
+  button { font:inherit; font-size:13px; padding:5px 10px; border-radius:8px; border:1px solid #dfe3ea; background:#fff; cursor:pointer; }
+  button.picked { background:#2f4bff; color:#fff; border-color:#2f4bff; }
+  .count { font-size:12px; color:#5b6472; }
+  .empty { color:#5b6472; }
+  a { color:#2f4bff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tag Atlas</h1>
+  <p class="sub">One neutral sentence, every tag, every language. Listen and say what happened. <a href="/">Back to the studio</a></p>
+  <div id="out" class="empty">Loading…</div>
+</main>
+<script>
+const out = document.getElementById("out");
+const LABEL = {ok: "Heard it", ignored: "Ignored", leaked: "Leaked (tag spoken)"};
+
+function esc(s) { return s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+async function load() {
+  const data = await (await fetch("/api/atlas")).json();
+  if (!data.entries.length) {
+    out.className = "empty";
+    out.innerHTML = "No atlas yet. Run <code>python atlas.py</code> first.";
+    return;
+  }
+  out.className = "";
+  const byLang = {};
+  for (const e of data.entries) (byLang[e.language_code] ||= []).push(e);
+
+  out.innerHTML = Object.entries(byLang).map(([lang, entries]) => `
+    <div class="card">
+      <h3 style="margin:0 0 4px">${lang}</h3>
+      ${entries.map(e => {
+        const v = data.votes[e.id] || {};
+        return `<div class="entry" data-id="${e.id}">
+          <div class="tag">${esc(e.tag)}</div>
+          <div class="text">${esc(e.text)}</div>
+          <audio controls preload="none" src="${e.audio_file}"></audio>
+          <div class="votes">
+            ${["ok","ignored","leaked"].map(k => `<button data-v="${k}">${LABEL[k]}</button>`).join("")}
+            <span class="count">${["ok","ignored","leaked"].map(k => (k + ": " + (v[k] || 0))).join(" · ")}</span>
+          </div>
+        </div>`;
+      }).join("")}
+    </div>`).join("");
+
+  out.querySelectorAll(".entry").forEach(row => {
+    row.querySelectorAll("button").forEach(btn => {
+      btn.onclick = async () => {
+        await fetch("/api/atlas/vote", {method:"POST", headers:{"Content-Type":"application/json"},
+          body: JSON.stringify({entry_id: row.dataset.id, verdict: btn.dataset.v})});
+        row.querySelectorAll("button").forEach(b => b.classList.remove("picked"));
+        btn.classList.add("picked");
+        load();
+      };
+    });
+  });
+}
+load();
+</script>
+</body>
+</html>

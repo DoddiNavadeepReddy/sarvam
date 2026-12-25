@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "sarvam": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["sarvam-mcp"],
+      "env": {
+        "SARVAM_API_KEY": "${SARVAM_API_KEY}"
+      }
+    }
+  }
+}

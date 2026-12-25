@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voiceover Studio — Sarvam Year-End Hackathon</title>
+<style>
+  :root { --ink:#14181f; --muted:#5b6472; --line:#dfe3ea; --bg:#f6f7fa; --card:#fff; --accent:#2f4bff; --warn:#c2410c; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 64px; }
+  h1 { font-size: 22px; margin: 8px 0 2px; }
+  .sub { color: var(--muted); margin: 0 0 16px; font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  label { display:block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
+  textarea, select, input[type=text] { width:100%; font: inherit; padding: 9px 10px; border:1px solid var(--line); border-radius: 8px; background:#fff; }
+  textarea { resize: vertical; min-height: 96px; }
+  button { font: inherit; font-weight: 600; padding: 9px 14px; border-radius: 8px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; }
+  button.ghost { background:#fff; color:var(--ink); border-color: var(--line); }
+  button:disabled { opacity:.5; cursor: default; }
+  .row { display:flex; gap:10px; flex-wrap: wrap; align-items: end; }
+  .row > div { flex: 1 1 180px; }
+  .beat { border:1px solid var(--line); border-radius: 10px; padding: 10px; margin-top: 10px; }
+  .beat .meta { font-size: 12px; color: var(--muted); display:flex; justify-content: space-between; }
+  .beat .meta .over { color: var(--warn); font-weight: 600; }
+  audio { width:100%; margin-top: 6px; }
+  .flagbox { display:none; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+  .flagbox.open { display:block; }
+  .flagbox .row { margin-top: 6px; }
+  .pill { display:inline-block; font-size:12px; padding: 1px 8px; border-radius: 999px; background:#eef1ff; color: var(--accent); }
+  .ok { color:#15803d; font-size:13px; }
+  .err { color: var(--warn); font-size: 13px; white-space: pre-wrap; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); display:flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Voiceover Studio</h1>
+  <p class="sub">Write a script, get an expressive voiceover in 11 Indian languages — and flag any line that sounds wrong. <span id="modelBadge" class="pill">…</span></p>
+
+  <div class="card">
+    <label for="script">Your script</label>
+    <textarea id="script" placeholder="Type or paste your script, e.g. नमस्ते! आज हम एक नई चीज़ सीखेंगे..."></textarea>
+    <div class="row">
+      <div>
+        <label for="lang">Language</label>
+        <select id="lang">
+          <option value="hi-IN">Hindi (hi-IN)</option>
+          <option value="en-IN">English (en-IN)</option>
+          <option value="bn-IN">Bengali (bn-IN)</option>
+          <option value="ta-IN">Tamil (ta-IN)</option>
+          <option value="te-IN">Telugu (te-IN)</option>
+          <option value="kn-IN">Kannada (kn-IN)</option>
+          <option value="ml-IN">Malayalam (ml-IN)</option>
+          <option value="mr-IN">Marathi (mr-IN)</option>
+          <option value="gu-IN">Gujarati (gu-IN)</option>
+          <option value="pa-IN">Punjabi (pa-IN)</option>
+          <option value="od-IN">Odia (od-IN)</option>
+        </select>
+      </div>
+      <div>
+        <label for="speaker">Voice (optional)</label>
+        <input id="speaker" type="text" placeholder="leave empty for the default voice">
+      </div>
+    </div>
+    <div style="margin-top:12px; display:flex; gap:10px; flex-wrap:wrap;">
+      <button id="planBtn">1. Split into beats</button>
+      <button id="renderBtn" class="ghost" disabled>2. Render voiceover</button>
+    </div>
+    <p id="status" class="err" style="margin:8px 0 0;"></p>
+  </div>
+
+  <div id="beats"></div>
+
+  <footer>
+    <span>Built for the Sarvam Year-End Hackathon · Beta Testers track</span>
+    <span><a href="/feedback.md" target="_blank">Feedback report</a> · <a href="/atlas">Tag Atlas</a></span>
+  </footer>
+</main>
+
+<script>
+const MAX = 500; // overwritten from /api/health
+const ISSUES = ["tag ignored","tag leaked into speech","wrong number / currency","wrong stress","cut off / clipped","wrong pronunciation","other"];
+let beats = [];
+let clips = [];
+
+const $ = (id) => document.getElementById(id);
+const statusEl = $("status");
+
+function say(msg, ok) { statusEl.textContent = msg || ""; statusEl.className = ok ? "ok" : "err"; }
+
+async function post(url, body) {
+  const r = await fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || ("HTTP " + r.status));
+  return data;
+}
+
+function drawBeats() {
+  const box = $("beats");
+  box.innerHTML = "";
+  beats.forEach((b, i) => {
+    const d = document.createElement("div");
+    d.className = "beat";
+    d.innerHTML = `
+      <div class="meta"><span>Beat ${i+1}</span><span class="count"></span></div>
+      <textarea data-i="${i}" rows="2"></textarea>`;
+    const ta = d.querySelector("textarea");
+    ta.value = b;
+    const count = d.querySelector(".count");
+    const upd = () => { count.textContent = ta.value.length + " / " + MAX; count.className = "count" + (ta.value.length > MAX ? " over" : ""); };
+    ta.addEventListener("input", () => { beats[i] = ta.value; upd(); });
+    upd();
+    box.appendChild(d);
+  });
+}
+
+function drawClips() {
+  const box = $("beats");
+  box.innerHTML = "";
+  clips.forEach((c, i) => {
+    const d = document.createElement("div");
+    d.className = "beat";
+    d.innerHTML = `
+      <div class="meta"><span>Beat ${i+1} · ${c.language_code}${c.from_cache ? " · cached" : ""}</span><span>${c.chars} chars</span></div>
+      <div class="text" style="margin-top:4px">${escapeHtml(c.text)}</div>
+      <audio controls src="${c.audio_file}"></audio>
+      <button class="ghost flagBtn" style="margin-top:8px">Flag this line</button>
+      <div class="flagbox">
+        <label>What went wrong?</label>
+        <select class="issue">${ISSUES.map(x => `<option>${x}</option>`).join("")}</select>
+        <label>What did you hear? (one line)</label>
+        <input class="note" type="text" placeholder="e.g. the [LAUGH] tag was read out as a word">
+        <div class="row"><button class="saveFlag">Save flag</button><span class="flagMsg ok"></span></div>
+      </div>`;
+    const fb = d.querySelector(".flagbox");
+    d.querySelector(".flagBtn").onclick = () => fb.classList.toggle("open");
+    d.querySelector(".saveFlag").onclick = async () => {
+      try {
+        await post("/api/flag", {clip_id: c.id, issue: d.querySelector(".issue").value, note: d.querySelector(".note").value});
+        d.querySelector(".flagMsg").textContent = "Saved — it is in the feedback report.";
+      } catch (e) { d.querySelector(".flagMsg").textContent = e.message; d.querySelector(".flagMsg").className = "flagMsg err"; }
+    };
+    box.appendChild(d);
+  });
+}
+
+function escapeHtml(s) { return s.replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch])); }
+
+$("planBtn").onclick = async () => {
+  const script = $("script").value.trim();
+  if (!script) { say("Write a script first."); return; }
+  say("Splitting the script into beats…", true);
+  try {
+    const data = await post("/api/plan", {script, language_code: $("lang").value});
+    beats = data.beats.map(b => b.text);
+    clips = [];
+    drawBeats();
+    $("renderBtn").disabled = false;
+    say("Got " + beats.length + " beat(s). Edit them if you like, then render.", true);
+  } catch (e) { say(e.message); }
+};
+
+$("renderBtn").onclick = async () => {
+  if (!beats.length) return;
+  if (beats.some(b => b.length > MAX)) { say("A beat is over " + MAX + " characters. Shorten it."); return; }
+  $("renderBtn").disabled = true;
+  say("Rendering " + beats.length + " beat(s) with the beta voice…", true);
+  try {
+    const data = await post("/api/render", {beats: beats.map(t => ({text: t})), language_code: $("lang").value, speaker: $("speaker").value});
+    clips = data.clips;
+    drawClips();
+    say("Done. Listen, and flag any line that sounds wrong.", true);
+  } catch (e) { say(e.message); }
+  $("renderBtn").disabled = false;
+};
+
+(async () => {
+  try {
+    const h = await (await fetch("/api/health")).json();
+    window.MAX = h.max_chars;
+    $("modelBadge").textContent = h.tts_model;
+    if (!h.has_key) say("SARVAM_API_KEY is not set. Copy .env.example to .env and add your key.", false);
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>
