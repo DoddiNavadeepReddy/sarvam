@@ -17,6 +17,7 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setenv("SARVAM_TAGS", "[LAUGH],[SIGH]")
     monkeypatch.setattr(sarvam_client, "MAX_CHARS", 60)
     monkeypatch.setattr(sarvam_client, "TAGS", ["[LAUGH]", "[SIGH]"])
+    monkeypatch.setattr(sarvam_client, "TTS_MODEL", "test-model")
     monkeypatch.setattr(sarvam_client, "CACHE_DIR", tmp_path / "media")
     yield
 

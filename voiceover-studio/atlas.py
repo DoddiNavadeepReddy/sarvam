@@ -10,6 +10,7 @@ Credits: one call per (language, tag) pair, cached on disk.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -43,12 +44,12 @@ def main() -> int:
                 print(f"skip {lang} {tag}: over the character limit")
                 continue
             try:
-                path, cached = sarvam_client.synthesize(text, lang)
+                path, cached = sarvam_client.synthesize(text, lang, os.getenv("SARVAM_SPEAKER", ""))
             except sarvam_client.SarvamError as e:
                 print(f"FAILED {lang} {tag}: {e}")
                 continue
             entries.append({
-                "id": f"{lang}-{tag.strip('[]').lower()}",
+                "id": f"{lang}-{tag.strip('[]<>').lower()}",
                 "language_code": lang,
                 "tag": tag,
                 "text": text,

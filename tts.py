@@ -5,7 +5,7 @@ from sarvamai.play import save
 with open(".env", encoding="utf-8-sig") as f:
     for line in f:
         name, _, value = line.strip().partition("=")
-        if name == "SARVAM_API_KEY" and value:
+        if name in ("SARVAM_API_KEY", "SARVAM_TTS_MODEL") and value:
             os.environ[name] = value
 
 client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=90)
@@ -22,7 +22,7 @@ for filename, voice, text in lines:
         response = client.text_to_speech.convert(
             text=text,
             language_code="en-IN",
-            model="latest-tts-model",
+            model=os.environ["SARVAM_TTS_MODEL"],
             speaker=voice,
         )
         save(response, filename)

@@ -4,7 +4,7 @@ Everything the beta model needs is read from the environment, because the
 values that came with your beta access email are the source of truth:
 
     SARVAM_API_KEY        your Indus API key
-    SARVAM_TTS_MODEL      e.g. latest-tts-model   (the beta model)
+    SARVAM_TTS_MODEL      the model id from your access email
     SARVAM_LLM_MODEL      default sarvam-105b
     SARVAM_TTS_MAX_CHARS  default 500
     SARVAM_TAGS           comma separated tag tokens, e.g. "[LAUGH],[SIGH]"
@@ -47,11 +47,11 @@ load_dotenv()
 BASE_URL = os.getenv("SARVAM_BASE_URL", "https://api.sarvam.ai")
 LLM_MODEL = os.getenv("SARVAM_LLM_MODEL", "sarvam-105b")
 OPEN_MODEL = os.getenv("SARVAM_OPEN_MODEL", "glm5.3")
-TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "latest-tts-model")
+TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "")
 STT_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
 TRANSLATE_MODEL = os.getenv("SARVAM_TRANSLATE_MODEL", "mayura:v1")
 MAX_CHARS = int(os.getenv("SARVAM_TTS_MAX_CHARS", "500"))
-TAGS = [t.strip() for t in os.getenv("SARVAM_TAGS", "[LAUGH],[SIGH],[WHISPER],[HAPPY],[SAD]").split(",") if t.strip()]
+TAGS = [t.strip() for t in os.getenv("SARVAM_TAGS", "").split(",") if t.strip()]
 
 CACHE_DIR = Path(os.getenv("SARVAM_CACHE_DIR", "media"))
 
@@ -142,7 +142,7 @@ def plan_beats(script: str, language_code: str, model: str | None = None) -> lis
 
 
     resp = httpx.post(
-        f"{BASE_URL}/v2/chat/completions",
+        f"{BASE_URL}/{'v1' if (model or LLM_MODEL).startswith('sarvam-') else 'v2'}/chat/completions",
         headers=_headers(),
         json={
             "model": model or LLM_MODEL,
@@ -192,6 +192,9 @@ def synthesize(text: str, language_code: str, speaker: str = "") -> tuple[Path, 
         raise SarvamError(
             f"Beat is {len(text)} characters, over the {MAX_CHARS}-character limit for {TTS_MODEL}. Split it first."
         )
+
+    if not TTS_MODEL:
+        raise SarvamError("SARVAM_TTS_MODEL is not set. Put it in .env.")
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     path = CACHE_DIR / f"{cache_key(text, language_code, speaker)}.wav"
@@ -256,7 +259,7 @@ def translate_text(text: str, target_language_code: str, source_language_code: s
 # 4. Round-trip check: speak it back with Saaras and see what words survived
 # --------------------------------------------------------------------------
 
-_TAG_RE = re.compile(r"\[[A-Za-z ]+\]")
+_TAG_RE = re.compile(r"\[[A-Za-z ]+\]|</?[A-Za-z]+>")
 _WORD_RE = re.compile(r"[\w\u0900-\u0DFF]+", re.UNICODE)
 
 
