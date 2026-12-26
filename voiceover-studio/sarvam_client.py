@@ -34,7 +34,7 @@ def load_dotenv(path: Path | None = None) -> None:
     env = path or (Path(__file__).resolve().parent / ".env")
     if not env.exists():
         return
-    for line in env.read_text(encoding="utf-8").splitlines():
+    for line in env.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -53,7 +53,7 @@ TRANSLATE_MODEL = os.getenv("SARVAM_TRANSLATE_MODEL", "mayura:v1")
 MAX_CHARS = int(os.getenv("SARVAM_TTS_MAX_CHARS", "500"))
 TAGS = [t.strip() for t in os.getenv("SARVAM_TAGS", "").split(",") if t.strip()]
 
-CACHE_DIR = Path(os.getenv("SARVAM_CACHE_DIR", "media"))
+CACHE_DIR = Path(os.getenv("SARVAM_CACHE_DIR") or Path(__file__).resolve().parent / "media")
 
 
 class SarvamError(RuntimeError):

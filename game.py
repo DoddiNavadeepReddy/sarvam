@@ -1,4 +1,5 @@
 """Andhera: a choose-what-happens audio story, voiced with Sarvam text-to-speech."""
+import hashlib
 import os
 
 from sarvamai import SarvamAI
@@ -41,7 +42,8 @@ STORY = {
 
 def tell(lang, part):
     """Play a saved clip, or generate it first. Saved clips cost no credits."""
-    filename = f"{lang}_{part}.wav"
+    version = hashlib.sha256(STORY[lang][part].encode("utf-8")).hexdigest()[:8]
+    filename = f"{lang}_{part}_{version}.wav"
     if not os.path.exists(filename):
         client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=90)
         audio = client.text_to_speech.convert(
@@ -58,7 +60,17 @@ def main():
     lang = input("Language (en / hi / te): ").strip().lower()
     if lang not in STORY:
         lang = "en"
+    try:
+        play_story(lang)
+    except KeyError as e:
+        print(f"Missing setting {e}. Add it to your .env file.")
+    except Exception as e:
+        print(f"Could not play the story: {e}")
+
+
+def play_story(lang):
     tell(lang, "start")
+    input("Press Enter when the voice ends: ")
     if input("1 = Open folder, 2 = Ask the voice: ") == "1":
         tell(lang, "a")
         tell(lang, "play" if input("1 = Play file, 2 = Delete file: ") == "1" else "delete")
