@@ -3,27 +3,47 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Song mode — Voiceover Studio</title>
+<title>Song mode</title>
 <style>
-  body { margin:0; background:#f6f7fa; color:#14181f; font:15px/1.5 system-ui, sans-serif; }
-  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 64px; }
-  h1 { font-size: 22px; margin: 8px 0 2px; }
-  .sub { color:#5b6472; margin:0 0 16px; font-size:13px; }
-  .card { background:#fff; border:1px solid #dfe3ea; border-radius:12px; padding:14px; margin-bottom:14px; }
-  input, select, button { font:inherit; padding:8px 10px; border-radius:8px; border:1px solid #dfe3ea; }
-  button { background:#2f4bff; color:#fff; border-color:#2f4bff; cursor:pointer; }
-  button.ghost { background:#fff; color:#14181f; border-color:#dfe3ea; }
+  :root { --ink:#151b2d; --muted:#667085; --line:#e4e7ec; --bg:#f7f8fc; --accent:#5b4bff; --soft:#eeecff; --shadow:0 18px 45px rgba(27,33,67,.08); }
+  * { box-sizing:border-box; }
+  body { position:relative; isolation:isolate; min-height:100vh; margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, sans-serif; }
+  body::before, body::after { content:""; position:fixed; z-index:-1; inset:-28vmax; pointer-events:none; filter:blur(70px); transform:translate3d(0,0,0); }
+  body::before { opacity:.62; background:radial-gradient(ellipse at 32% 38%, rgba(113,96,255,.34), transparent 38%), radial-gradient(ellipse at 73% 65%, rgba(64,196,190,.25), transparent 36%); }
+  body::after { opacity:.42; background:radial-gradient(ellipse at 70% 28%, rgba(255,152,119,.24), transparent 36%), radial-gradient(ellipse at 32% 78%, rgba(142,110,255,.28), transparent 38%); }
+  @keyframes fluid-drift { from { transform:translate3d(-2%, -1%, 0) scale(1); } to { transform:translate3d(2%, 1.5%, 0) scale(1.05); } }
+  @media (prefers-reduced-motion:no-preference) {
+    body::before { animation:fluid-drift 32s ease-in-out infinite alternate; }
+    body::after { animation:fluid-drift 43s ease-in-out -12s infinite alternate-reverse; }
+  }
+  body.motion-paused::before, body.motion-paused::after { animation-play-state:paused; }
+  @media (prefers-reduced-motion:reduce) { .motion-toggle { display:none; } }
+  main { position:relative; max-width: 880px; margin: 0 auto; padding: 28px 20px 64px; }
+  header { display:flex; align-items:center; justify-content:flex-end; gap:20px; margin-bottom:34px; }
+  nav { display:flex; gap:8px; flex-wrap:wrap; } nav a { color:var(--muted); text-decoration:none; padding:8px 11px; border-radius:9px; font-size:13px; } nav a:hover, nav a[aria-current="page"] { background:var(--soft); color:#4435df; }
+  h1 { font-size:clamp(30px,5vw,44px); line-height:1.05; letter-spacing:-.045em; margin:0 0 10px; }
+  .sub { color:var(--muted); margin:0 0 24px; font-size:15px; }
+  .card { background:rgba(255,255,255,.78); border:1px solid var(--line); border-radius:18px; padding:22px; margin-bottom:16px; box-shadow:var(--shadow); backdrop-filter:blur(18px); }
+  input, select, button { font:inherit; font-size:max(1rem,1em); min-height:46px; padding:10px 12px; border-radius:10px; border:1px solid #cfd4df; }
+  button { background:var(--accent); color:#fff; border-color:var(--accent); cursor:pointer; font-weight:700; } button:hover { background:#4435df; }
+  button.ghost { background:#fff; color:var(--ink); border-color:var(--line); }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .motion-toggle { min-height:38px; padding:7px 10px; font-size:12px; white-space:nowrap; }
   .line { border-top:1px solid #eef0f4; padding:8px 0; }
   .t { font-family:ui-monospace,monospace; color:#5b6472; font-size:12px; }
   .err { color:#c2410c; font-size:13px; white-space:pre-wrap; }
-  a { color:#2f4bff; }
+  a { color:var(--accent); } :is(button,input,select,a):focus-visible { outline:3px solid rgba(91,75,255,.35); outline-offset:2px; }
+  @media (max-width:600px) { body::before, body::after { filter:blur(48px); } main { padding:20px 14px 48px; } header { align-items:stretch; flex-direction:column; margin-bottom:28px; } nav { width:100%; } nav a { flex:1; text-align:center; } .motion-toggle { align-self:flex-end; } .card { padding:17px; } }
 </style>
 </head>
 <body>
 <main>
+  <header>
+    <nav aria-label="Primary navigation"><a href="/">Studio</a><a href="/songs" aria-current="page">Song mode</a><a href="/atlas">Tag Atlas</a></nav>
+    <button id="motionToggle" class="ghost motion-toggle" type="button">Pause background</button>
+  </header>
   <h1>Song mode</h1>
-  <p class="sub">Type a song name or a lyric line. We fetch its timed lyrics, render them in your language, and play them in order. <a href="/">Back to the studio</a></p>
+  <p class="sub">Find timed lyrics, translate them, and render a synchronized voice track in your language. Your active workspace is managed in the <a href="/">studio</a>.</p>
 
   <div class="card">
     <div class="row">
@@ -36,24 +56,68 @@
 
   <div class="card" id="lineCard" style="display:none;">
     <div class="row">
-      <select id="lang">
-        <option value="te-IN">Telugu (te-IN)</option>
-        <option value="hi-IN">Hindi (hi-IN)</option>
-        <option value="en-IN">English (en-IN)</option>
+      <div>
+        <label for="sourceLang">Lyrics language</label>
+        <select id="sourceLang">
+          <option value="as-IN">Assamese (as-IN)</option>
+          <option value="bn-IN">Bengali (bn-IN)</option>
+          <option value="brx-IN">Bodo (brx-IN)</option>
+          <option value="doi-IN">Dogri (doi-IN)</option>
+          <option value="gu-IN">Gujarati (gu-IN)</option>
+          <option value="hi-IN">Hindi (hi-IN)</option>
+          <option value="kn-IN">Kannada (kn-IN)</option>
+          <option value="ks-IN">Kashmiri (ks-IN)</option>
+          <option value="kok-IN">Konkani (kok-IN)</option>
+          <option value="mai-IN">Maithili (mai-IN)</option>
+          <option value="ml-IN">Malayalam (ml-IN)</option>
+          <option value="mni-IN">Manipuri (mni-IN)</option>
+          <option value="mr-IN">Marathi (mr-IN)</option>
+          <option value="ne-IN">Nepali (ne-IN)</option>
+          <option value="od-IN">Odia (od-IN)</option>
+          <option value="pa-IN">Punjabi (pa-IN)</option>
+          <option value="sa-IN">Sanskrit (sa-IN)</option>
+          <option value="sat-IN">Santali (sat-IN)</option>
+          <option value="sd-IN">Sindhi (sd-IN)</option>
+          <option value="ta-IN">Tamil (ta-IN)</option>
+          <option value="te-IN">Telugu (te-IN)</option>
+          <option value="ur-IN">Urdu (ur-IN)</option>
+          <option value="en-IN" selected>English (en-IN)</option>
+        </select>
+      </div>
+      <div>
+        <label for="lang">Voiceover language</label>
+        <select id="lang">
+        <option value="as-IN">Assamese (as-IN)</option>
         <option value="bn-IN">Bengali (bn-IN)</option>
-        <option value="ta-IN">Tamil (ta-IN)</option>
-        <option value="kn-IN">Kannada (kn-IN)</option>
-        <option value="ml-IN">Malayalam (ml-IN)</option>
-        <option value="mr-IN">Marathi (mr-IN)</option>
+        <option value="brx-IN">Bodo (brx-IN)</option>
+        <option value="doi-IN">Dogri (doi-IN)</option>
         <option value="gu-IN">Gujarati (gu-IN)</option>
-        <option value="pa-IN">Punjabi (pa-IN)</option>
+        <option value="hi-IN">Hindi (hi-IN)</option>
+        <option value="kn-IN">Kannada (kn-IN)</option>
+        <option value="ks-IN">Kashmiri (ks-IN)</option>
+        <option value="kok-IN">Konkani (kok-IN)</option>
+        <option value="mai-IN">Maithili (mai-IN)</option>
+        <option value="ml-IN">Malayalam (ml-IN)</option>
+        <option value="mni-IN">Manipuri (mni-IN)</option>
+        <option value="mr-IN">Marathi (mr-IN)</option>
+        <option value="ne-IN">Nepali (ne-IN)</option>
         <option value="od-IN">Odia (od-IN)</option>
-      </select>
+        <option value="pa-IN">Punjabi (pa-IN)</option>
+        <option value="sa-IN">Sanskrit (sa-IN)</option>
+        <option value="sat-IN">Santali (sat-IN)</option>
+        <option value="sd-IN">Sindhi (sd-IN)</option>
+        <option value="ta-IN">Tamil (ta-IN)</option>
+        <option value="te-IN" selected>Telugu (te-IN)</option>
+        <option value="ur-IN">Urdu (ur-IN)</option>
+        <option value="en-IN">English (en-IN)</option>
+        </select>
+      </div>
       <input id="speaker" placeholder="voice (optional)" style="flex:1 1 140px;">
       <button id="translateBtn" class="ghost">Translate lines</button>
-      <button id="renderBtn">Render lines</button>
+      <button id="renderBtn" disabled>Render lines</button>
       <button id="playBtn" class="ghost" disabled>Play in sync</button>
     </div>
+    <p id="voiceNotice" class="err" role="status" hidden>Text only: voice not available yet</p>
     <div class="row" style="margin-top:8px;">
       <label>Your own copy of the song (optional): <input id="songFile" type="file" accept="audio/*"></label>
       <audio id="songAudio" controls style="flex:1 1 220px;"></audio>
@@ -63,10 +127,19 @@
 </main>
 <script>
 let lines = [], clips = [], timers = [], playing = false;
+const VOICE_LANGUAGES = new Set(["bn-IN","gu-IN","hi-IN","kn-IN","ml-IN","mr-IN","od-IN","pa-IN","ta-IN","te-IN","en-IN"]);
 const $ = id => document.getElementById(id);
 const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const say = (m, ok) => { $("status").textContent = m || ""; $("status").style.color = ok ? "#15803d" : "#c2410c"; };
 const fmt = t => Math.floor(t/60) + ":" + String(Math.floor(t%60)).padStart(2,"0");
+
+function updateVoiceAvailability() {
+  const unavailable = !VOICE_LANGUAGES.has($("lang").value);
+  $("voiceNotice").hidden = !unavailable;
+  $("renderBtn").disabled = unavailable || !lines.length;
+}
+
+$("lang").addEventListener("change", updateVoiceAvailability);
 
 async function post(url, body) {
   const r = await fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
@@ -88,6 +161,7 @@ $("searchBtn").onclick = async () => {
       lines = d.results[+b.dataset.i].lines;
       if (!lines.length) { say("This track has no timed lyrics."); return; }
       $("lineCard").style.display = "block";
+      updateVoiceAvailability();
       $("lines").innerHTML = lines.map(l => `<div class="line"><span class="t">${fmt(l.time)}</span> · ${esc(l.text)}</div>`).join("");
       say("Loaded " + lines.length + " lines. Pick a language and press Render lines.", true);
     });
@@ -98,7 +172,11 @@ $("translateBtn").onclick = async () => {
   if (!lines.length) return;
   say("Translating " + lines.length + " lines…", true);
   try {
-    const d = await post("/api/song/lines", {lines, target_language_code: $("lang").value});
+    const d = await post("/api/song/lines", {
+      lines,
+      source_language_code: $("sourceLang").value,
+      target_language_code: $("lang").value
+    });
     lines = d.lines;
     $("lines").innerHTML = lines.map(l => `<div class="line"><span class="t">${fmt(l.time)}</span> · ${esc(l.text)}</div>`).join("");
     say("Translated. Now press Render lines.", true);
@@ -137,6 +215,12 @@ $("songFile").onchange = (e) => {
   const f = e.target.files[0];
   if (f) $("songAudio").src = URL.createObjectURL(f);
 };
+
+const motionToggle = $("motionToggle");
+motionToggle.addEventListener("click", () => {
+  const paused = document.body.classList.toggle("motion-paused");
+  motionToggle.textContent = paused ? "Resume background" : "Pause background";
+});
 </script>
 </body>
 </html>

@@ -1,7 +1,10 @@
 .env
 media/
 data/
+*.sqlite3
+*.db
 atlas.json
+FEEDBACK.md
 __pycache__/
 .venv/
 *.pyc

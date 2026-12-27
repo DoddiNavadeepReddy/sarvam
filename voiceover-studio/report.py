@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import argparse
 import json
+import re
 import time
 from collections import Counter
 from pathlib import Path
 
 import store
 
-ATLAS = Path("atlas.json")
-ATLAS_AUDIO = Path("media/atlas")
+BASE = Path(__file__).resolve().parent
+ATLAS = BASE / "atlas.json"
+ATLAS_AUDIO = BASE / "media" / "atlas"
 
 
 def _curl(clip: dict) -> str:
@@ -26,11 +29,11 @@ def _curl(clip: dict) -> str:
     )
 
 
-def _atlas_section() -> str:
+def _atlas_section(workspace_id: str) -> str:
     if not ATLAS.exists():
         return ""
     entries = json.loads(ATLAS.read_text(encoding="utf-8"))
-    votes = store.list_votes()
+    votes = store.list_votes(workspace_id)
     by_entry: dict[str, Counter] = {}
     for v in votes:
         by_entry.setdefault(v["entry_id"], Counter())[v["verdict"]] += 1
@@ -57,9 +60,12 @@ def _atlas_section() -> str:
     )
 
 
-def build_markdown() -> str:
-    clips = store.list_clips()
-    flags = store.list_flags()
+def build_markdown(workspace_id: str) -> str:
+    if not re.fullmatch(r"[a-f0-9]{32}", workspace_id):
+        raise ValueError("Provide a valid workspace ID.")
+    clips = store.list_clips(workspace_id)
+    flags = store.list_flags(workspace_id)
+    roundtrips = store.list_roundtrips(workspace_id)
     by_id = {c["id"]: c for c in clips}
 
     lines: list[str] = []
@@ -104,7 +110,21 @@ def build_markdown() -> str:
                 lines.append("    ```")
             lines.append("")
 
-    lines.append(_atlas_section())
+    lines.append(_atlas_section(workspace_id))
+
+    lines.append("## Saaras round-trip checks")
+    lines.append("")
+    if roundtrips:
+        for result in roundtrips:
+            lines.append(
+                f"- Clip `{result['clip_id']}` · match {round(result['match'] * 100)}% · "
+                f"heard: {result['transcript'] or '(no transcript)'}"
+            )
+            if result.get("missing"):
+                lines.append(f"  - Missing: {', '.join(result['missing'])}")
+    else:
+        lines.append("_No round-trip checks yet._")
+    lines.append("")
 
     lines.append("## Clips rendered")
     lines.append("")
@@ -120,7 +140,29 @@ def build_markdown() -> str:
     return "\n".join(lines)
 
 
-def write_feedback(path: str = "FEEDBACK.md") -> str:
-    md = build_markdown()
-    Path(path).write_text(md, encoding="utf-8")
+def write_feedback(workspace_id: str) -> str:
+    md = build_markdown(workspace_id)
+    target = Path(__file__).resolve().parent / "FEEDBACK.md"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(md, encoding="utf-8")
     return md
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Generate a local feedback report for one workspace.")
+    parser.add_argument("--workspace-id", required=True, help="Workspace ID shown in the signed-in studio")
+    args = parser.parse_args()
+    store.DATA_DIR = BASE / "data"
+    store.CLIPS = store.DATA_DIR / "clips.jsonl"
+    store.FLAGS = store.DATA_DIR / "flags.jsonl"
+    store.VOTES = store.DATA_DIR / "atlas_votes.jsonl"
+    try:
+        write_feedback(args.workspace_id)
+    except ValueError as exc:
+        parser.error(str(exc))
+    print(f"Generated local report: {BASE / 'FEEDBACK.md'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

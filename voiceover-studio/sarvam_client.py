@@ -49,9 +49,19 @@ LLM_MODEL = os.getenv("SARVAM_LLM_MODEL", "sarvam-105b")
 OPEN_MODEL = os.getenv("SARVAM_OPEN_MODEL", "glm5.3")
 TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "")
 STT_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
-TRANSLATE_MODEL = os.getenv("SARVAM_TRANSLATE_MODEL", "mayura:v1")
+TRANSLATE_MODEL = "sarvam-translate:v1"
 MAX_CHARS = int(os.getenv("SARVAM_TTS_MAX_CHARS", "500"))
 TAGS = [t.strip() for t in os.getenv("SARVAM_TAGS", "").split(",") if t.strip()]
+SUPPORTED_LANGUAGES = (
+    "as-IN", "bn-IN", "brx-IN", "doi-IN", "gu-IN", "hi-IN", "kn-IN",
+    "ks-IN", "kok-IN", "mai-IN", "ml-IN", "mni-IN", "mr-IN", "ne-IN",
+    "od-IN", "pa-IN", "sa-IN", "sat-IN", "sd-IN", "ta-IN", "te-IN",
+    "ur-IN", "en-IN",
+)
+VOICE_LANGUAGES = frozenset({
+    "bn-IN", "gu-IN", "hi-IN", "kn-IN", "ml-IN", "mr-IN",
+    "od-IN", "pa-IN", "ta-IN", "te-IN", "en-IN",
+})
 
 CACHE_DIR = Path(os.getenv("SARVAM_CACHE_DIR") or Path(__file__).resolve().parent / "media")
 
@@ -183,7 +193,13 @@ def cache_key(text: str, language_code: str, speaker: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
 
-def synthesize(text: str, language_code: str, speaker: str = "") -> tuple[Path, bool]:
+def synthesize(
+    text: str,
+    language_code: str,
+    speaker: str = "",
+    *,
+    cache_dir: Path | None = None,
+) -> tuple[Path, bool]:
     """Render one beat. Returns (wav path, from_cache).
 
     The audio is cached by text+language+speaker, so replaying a beat costs 0 credits.
@@ -196,8 +212,9 @@ def synthesize(text: str, language_code: str, speaker: str = "") -> tuple[Path, 
     if not TTS_MODEL:
         raise SarvamError("SARVAM_TTS_MODEL is not set. Put it in .env.")
 
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    path = CACHE_DIR / f"{cache_key(text, language_code, speaker)}.wav"
+    destination = cache_dir or CACHE_DIR
+    destination.mkdir(parents=True, exist_ok=True)
+    path = destination / f"{cache_key(text, language_code, speaker)}.wav"
     if path.exists() and path.stat().st_size > 0:
         return path, True
 
@@ -237,17 +254,21 @@ def health() -> dict:
 # 3. Translate the script (Mayura)
 # --------------------------------------------------------------------------
 
-def translate_text(text: str, target_language_code: str, source_language_code: str = "auto") -> str:
+def translate_text(text: str, target_language_code: str, source_language_code: str = "en-IN") -> str:
     """Translate a script so the same voiceover can be made in another language."""
+    if source_language_code not in SUPPORTED_LANGUAGES or target_language_code not in SUPPORTED_LANGUAGES:
+        raise ValueError("Choose a supported source and target language.")
+    if len(text) > 2000:
+        raise ValueError("Translation text must be 2000 characters or fewer.")
     resp = httpx.post(
         f"{BASE_URL}/translate",
         headers=_headers(),
         json={
-            "input": text[:1000],
+            "input": text,
             "source_language_code": source_language_code,
             "target_language_code": target_language_code,
             "model": TRANSLATE_MODEL,
-            "mode": "modern-colloquial",
+            "mode": "formal",
         },
         timeout=120,
     )
@@ -270,12 +291,15 @@ def words(text: str) -> list[str]:
 
 def transcribe(audio_path: str | Path, language_code: str) -> str:
     """Speech to text with Saaras (REST, multipart). Clips must be 30 s or less."""
+    data = {"model": STT_MODEL, "mode": "transcribe"}
+    if language_code and language_code != "auto":
+        data["language_code"] = language_code
     with open(audio_path, "rb") as f:
         resp = httpx.post(
             f"{BASE_URL}/speech-to-text",
             headers={"api-subscription-key": api_key()},
             files={"file": (Path(audio_path).name, f, "audio/wav")},
-            data={"model": STT_MODEL, "language_code": language_code, "mode": "transcribe"},
+            data=data,
             timeout=180,
         )
     _raise_for(resp)
@@ -329,18 +353,9 @@ def prism_tag(text: str) -> dict:
 # --------------------------------------------------------------------------
 
 def dictate(audio_path: str | Path, language_code: str = "auto") -> dict:
-    """Dictate a clip of 30 s or less into finished text."""
-    with open(audio_path, "rb") as f:
-        resp = httpx.post(
-            f"{BASE_URL}/v2/dictate",
-            headers={"api-subscription-key": api_key()},
-            files={"file": (Path(audio_path).name, f, "audio/wav")},
-            data={"language_code": language_code, "mode": "codemix"},
-            timeout=180,
-        )
-    _raise_for(resp)
-    body = resp.json()
-    return {"text": body.get("text", ""), "transcript": body.get("transcript", "")}
+    """Transcribe a clip of 30 s or less with Saaras."""
+    transcript = transcribe(audio_path, language_code)
+    return {"text": transcript, "transcript": transcript}
 
 
 # --------------------------------------------------------------------------

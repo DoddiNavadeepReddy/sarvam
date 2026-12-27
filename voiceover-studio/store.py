@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from pathlib import Path
@@ -11,6 +12,7 @@ DATA_DIR = Path("data")
 CLIPS = DATA_DIR / "clips.jsonl"
 FLAGS = DATA_DIR / "flags.jsonl"
 VOTES = DATA_DIR / "atlas_votes.jsonl"
+FEEDBACK = DATA_DIR / "feedback.jsonl"
 
 ISSUES = [
     "tag ignored",
@@ -30,6 +32,14 @@ def _append(path: Path, row: dict) -> dict:
     return row
 
 
+def _workspace_path(path: Path, workspace_id: str | None) -> Path:
+    if not workspace_id or workspace_id == "guest":
+        return path
+    if not re.fullmatch(r"[a-f0-9]{32}", workspace_id):
+        raise ValueError("Invalid workspace id.")
+    return DATA_DIR / "workspaces" / workspace_id / path.name
+
+
 def _read(path: Path) -> list[dict]:
     if not path.exists():
         return []
@@ -45,9 +55,9 @@ def new_id() -> str:
     return uuid.uuid4().hex[:10]
 
 
-def add_clip(text: str, language_code: str, speaker: str, model: str, audio_file: str) -> dict:
+def add_clip(text: str, language_code: str, speaker: str, model: str, audio_file: str, workspace_id: str | None = None) -> dict:
     return _append(
-        CLIPS,
+        _workspace_path(CLIPS, workspace_id),
         {
             "id": new_id(),
             "text": text,
@@ -61,20 +71,20 @@ def add_clip(text: str, language_code: str, speaker: str, model: str, audio_file
     )
 
 
-def list_clips() -> list[dict]:
-    return _read(CLIPS)
+def list_clips(workspace_id: str | None = None) -> list[dict]:
+    return _read(_workspace_path(CLIPS, workspace_id))
 
 
-def get_clip(clip_id: str) -> dict | None:
-    for c in list_clips():
+def get_clip(clip_id: str, workspace_id: str | None = None) -> dict | None:
+    for c in list_clips(workspace_id):
         if c["id"] == clip_id:
             return c
     return None
 
 
-def add_flag(clip_id: str, issue: str, note: str) -> dict:
+def add_flag(clip_id: str, issue: str, note: str, workspace_id: str | None = None) -> dict:
     return _append(
-        FLAGS,
+        _workspace_path(FLAGS, workspace_id),
         {
             "id": new_id(),
             "clip_id": clip_id,
@@ -85,13 +95,46 @@ def add_flag(clip_id: str, issue: str, note: str) -> dict:
     )
 
 
-def list_flags() -> list[dict]:
-    return _read(FLAGS)
+def list_flags(workspace_id: str | None = None) -> list[dict]:
+    return _read(_workspace_path(FLAGS, workspace_id))
 
 
-def add_vote(entry_id: str, verdict: str) -> dict:
-    return _append(VOTES, {"entry_id": entry_id, "verdict": verdict, "created_at": time.strftime("%Y-%m-%d %H:%M:%S")})
+def add_vote(entry_id: str, verdict: str, workspace_id: str | None = None) -> dict:
+    return _append(_workspace_path(VOTES, workspace_id), {"entry_id": entry_id, "verdict": verdict, "created_at": time.strftime("%Y-%m-%d %H:%M:%S")})
 
 
-def list_votes() -> list[dict]:
-    return _read(VOTES)
+def list_votes(workspace_id: str | None = None) -> list[dict]:
+    return _read(_workspace_path(VOTES, workspace_id))
+
+
+def add_roundtrip(clip_id: str, transcript: str, match: float, missing: list[str], workspace_id: str | None = None) -> dict:
+    return _append(
+        _workspace_path(DATA_DIR / "roundtrips.jsonl", workspace_id),
+        {
+            "clip_id": clip_id,
+            "transcript": transcript,
+            "match": match,
+            "missing": missing,
+            "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        },
+    )
+
+
+def list_roundtrips(workspace_id: str | None = None) -> list[dict]:
+    return _read(_workspace_path(DATA_DIR / "roundtrips.jsonl", workspace_id))
+
+
+def add_feedback(category: str, message: str, workspace_id: str | None = None) -> dict:
+    return _append(
+        _workspace_path(FEEDBACK, workspace_id),
+        {
+            "id": new_id(),
+            "category": category,
+            "message": message.strip(),
+            "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        },
+    )
+
+
+def list_feedback(workspace_id: str | None = None) -> list[dict]:
+    return _read(_workspace_path(FEEDBACK, workspace_id))

@@ -2,6 +2,7 @@
 
 import base64
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,7 +13,7 @@ import sarvam_client
 @pytest.fixture(autouse=True)
 def env(monkeypatch, tmp_path):
     monkeypatch.setenv("SARVAM_API_KEY", "test-key")
-    monkeypatch.setenv("SARVAM_TTS_MODEL", "latest-tts-model")
+    monkeypatch.setenv("SARVAM_TTS_MODEL", "test-model")
     monkeypatch.setenv("SARVAM_TTS_MAX_CHARS", "60")
     monkeypatch.setenv("SARVAM_TAGS", "[LAUGH],[SIGH]")
     monkeypatch.setattr(sarvam_client, "MAX_CHARS", 60)
@@ -68,6 +69,19 @@ def test_synthesize_writes_audio_and_caches(monkeypatch):
     assert calls["n"] == 1
 
 
+def test_synthesize_supports_a_workspace_cache(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        sarvam_client.httpx,
+        "post",
+        lambda *a, **k: FakeResp(payload={"audios": [base64.b64encode(b"RIFFfake").decode()]}),
+    )
+    workspace_cache = tmp_path / "workspace-media"
+    audio, cached = sarvam_client.synthesize("नमस्ते", "hi-IN", cache_dir=workspace_cache)
+    assert audio.parent == workspace_cache
+    assert audio.read_bytes() == b"RIFFfake"
+    assert cached is False
+
+
 def test_synthesize_rejects_text_over_limit(monkeypatch):
     with pytest.raises(sarvam_client.SarvamError):
         sarvam_client.synthesize("x" * 61, "hi-IN")
@@ -93,9 +107,106 @@ def test_synthesize_surfaces_api_error(monkeypatch):
     assert "400" in str(e.value) and "bad model id" in str(e.value)
 
 
-def test_end_to_end_plan_render_flag_report(monkeypatch, tmp_path):
+def test_translate_uses_sarvam_translate_and_exact_language_codes(monkeypatch):
+    request = {}
+
+    def fake_post(url, **kwargs):
+        request["url"] = url
+        request["json"] = kwargs["json"]
+        return FakeResp(payload={"translated_text": "translated"})
+
+    monkeypatch.setattr(sarvam_client.httpx, "post", fake_post)
+    assert sarvam_client.translate_text("hello", "ur-IN", "en-IN") == "translated"
+    assert request["url"].endswith("/translate")
+    assert request["json"] == {
+        "input": "hello",
+        "source_language_code": "en-IN",
+        "target_language_code": "ur-IN",
+        "model": "sarvam-translate:v1",
+        "mode": "formal",
+    }
+
+
+def test_translate_rejects_auto_source_and_oversized_input():
+    with pytest.raises(ValueError):
+        sarvam_client.translate_text("hello", "hi-IN", "auto")
+    with pytest.raises(ValueError):
+        sarvam_client.translate_text("x" * 2001, "hi-IN", "en-IN")
+
+
+def test_dictate_uses_saaras_for_all_languages_and_auto_detection(monkeypatch, tmp_path):
+    monkeypatch.setattr(sarvam_client, "STT_MODEL", "saaras:v4")
+    audio = tmp_path / "voice.wav"
+    audio.write_bytes(b"RIFFfake")
+    requests = []
+
+    def fake_post(url, **kwargs):
+        requests.append((url, kwargs))
+        return FakeResp(payload={"transcript": "recognized words"})
+
+    monkeypatch.setattr(sarvam_client.httpx, "post", fake_post)
+    result = sarvam_client.dictate(audio, "as-IN")
+    assert result == {"text": "recognized words", "transcript": "recognized words"}
+    assert requests[0][0].endswith("/speech-to-text")
+    assert requests[0][1]["data"] == {
+        "model": "saaras:v4",
+        "mode": "transcribe",
+        "language_code": "as-IN",
+    }
+
+    requests.clear()
+    sarvam_client.dictate(audio, "auto")
+    assert "language_code" not in requests[0][1]["data"]
+
+
+def test_language_support_and_voice_allowlist_are_exact():
+    assert set(sarvam_client.SUPPORTED_LANGUAGES) == {
+        "as-IN", "bn-IN", "brx-IN", "doi-IN", "gu-IN", "hi-IN", "kn-IN",
+        "ks-IN", "kok-IN", "mai-IN", "ml-IN", "mni-IN", "mr-IN", "ne-IN",
+        "od-IN", "pa-IN", "sa-IN", "sat-IN", "sd-IN", "ta-IN", "te-IN",
+        "ur-IN", "en-IN",
+    }
+    assert sarvam_client.VOICE_LANGUAGES == {
+        "bn-IN", "gu-IN", "hi-IN", "kn-IN", "ml-IN", "mr-IN",
+        "od-IN", "pa-IN", "ta-IN", "te-IN", "en-IN",
+    }
+    for page in ("index.html", "songs.html"):
+        html = (Path(__file__).parents[1] / "static" / page).read_text(encoding="utf-8")
+        assert all(f'value="{code}"' in html for code in sarvam_client.SUPPORTED_LANGUAGES)
+        assert "Text only: voice not available yet" in html
+
+
+def test_non_voice_language_plan_is_local_and_render_is_rejected(monkeypatch):
     import app as app_module
-    import report
+
+    monkeypatch.setattr(
+        app_module.sarvam_client,
+        "plan_beats",
+        lambda *a, **k: pytest.fail("text-only scripts must not call the voice-model planner"),
+    )
+    monkeypatch.setattr(app_module.sarvam_client, "MAX_CHARS", 5)
+    client = TestClient(app_module.app)
+    plan = client.post("/api/plan", json={"script": "one two three", "language_code": "as-IN"})
+    assert plan.status_code == 200
+    assert plan.json()["beats"] == [{"text": "one"}, {"text": "two"}, {"text": "three"}]
+
+    render = client.post(
+        "/api/render",
+        json={"beats": [{"text": "hello"}], "language_code": "as-IN"},
+    )
+    assert render.status_code == 400
+    assert render.json()["detail"] == "Text only: voice not available yet."
+
+    song_render = client.post(
+        "/api/song/render",
+        json={"lines": [{"time": 0, "text": "hello"}], "language_code": "as-IN"},
+    )
+    assert song_render.status_code == 400
+    assert song_render.json()["detail"] == "Text only: voice not available yet."
+
+
+def test_end_to_end_render_flag_and_private_user_feedback(monkeypatch, tmp_path):
+    import app as app_module
     import store
 
     monkeypatch.chdir(tmp_path)
@@ -103,7 +214,7 @@ def test_end_to_end_plan_render_flag_report(monkeypatch, tmp_path):
     monkeypatch.setattr(store, "CLIPS", tmp_path / "data" / "clips.jsonl")
     monkeypatch.setattr(store, "FLAGS", tmp_path / "data" / "flags.jsonl")
     monkeypatch.setattr(store, "VOTES", tmp_path / "data" / "atlas_votes.jsonl")
-    monkeypatch.setattr(report, "ATLAS", tmp_path / "atlas.json")
+    monkeypatch.setattr(store, "FEEDBACK", tmp_path / "data" / "feedback.jsonl")
     monkeypatch.setattr(app_module, "BASE", tmp_path)
     monkeypatch.setattr(sarvam_client, "MAX_CHARS", 60)
     monkeypatch.setattr(app_module.sarvam_client, "MAX_CHARS", 60)
@@ -124,9 +235,9 @@ def test_end_to_end_plan_render_flag_report(monkeypatch, tmp_path):
     r = client.post("/api/flag", json={"clip_id": "nope", "issue": "other"})
     assert r.status_code == 404
 
-    r = client.get("/api/report")
-    md = r.json()["markdown"]
-    assert "tag leaked into speech" in md
-    assert "LAUGH was read out" in md
-    assert "api-subscription-key: $SARVAM_API_KEY" in md
-    assert "test-key" not in md  # the key never leaks into the report
+    r = client.post("/api/feedback", data={"category": "suggestion", "message": "Please add more voices."})
+    assert r.status_code == 201
+    assert r.text == "Thanks for sharing your feedback."
+    assert store.list_feedback()[0]["message"] == "Please add more voices."
+    assert client.get("/api/report").status_code == 404
+    assert client.get("/feedback.md").status_code == 404
