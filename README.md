@@ -11,3 +11,6 @@ Sarvam text-to-speech (latest TTS model).
 3. Run `python game.py`.
 
 Clips are saved after the first generation and replayed without new API calls.
+
+## Status
+Dec 27: live testing is paused while API credits are unavailable.
