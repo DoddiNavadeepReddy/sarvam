@@ -68,7 +68,18 @@
       <button id="planBtn">1. Split into beats</button>
       <button id="renderBtn" class="ghost" disabled>2. Render voiceover</button>
     </div>
-    <p id="status" class="err" style="margin:8px 0 0;"></p>
+    <p id="status" class="err" style="margin:8px 0 0;">
+      <label>Script splitter</label>
+<select id="splitter">
+  <option value="sarvam">Sarvam 105B</option>
+  <option value="open">Token Factory model</option>
+</select>
+<label>Dictate a voice note (WAV, up to 30 s)</label>
+<input id="voiceFile" type="file" accept=".wav">
+<label>Read a PDF</label>
+<input id="docFile" type="file" accept=".pdf">
+<button id="prismBtn" class="ghost">Suggest a tag (Prism)</button>
+    </p>
   </div>
 
   <div id="beats"></div>
@@ -137,6 +148,16 @@ function drawClips() {
         <div class="row"><button class="saveFlag">Save flag</button><span class="flagMsg ok"></span></div>
       </div>`;
     const fb = d.querySelector(".flagbox");
+    const chk = document.createElement("button");
+chk.className = "ghost";
+chk.textContent = "Check with Saaras";
+chk.onclick = async () => {
+  try {
+    const r = await post("/api/roundtrip", {clip_id: c.id});
+    say("Heard: " + r.transcript + " | Missing: " + r.missing.join(", "), true);
+  } catch (e) { say(e.message); }
+};
+d.appendChild(chk);
     d.querySelector(".flagBtn").onclick = () => fb.classList.toggle("open");
     d.querySelector(".saveFlag").onclick = async () => {
       try {
@@ -155,7 +176,7 @@ $("planBtn").onclick = async () => {
   if (!script) { say("Write a script first."); return; }
   say("Splitting the script into beats…", true);
   try {
-    const data = await post("/api/plan", {script, language_code: $("lang").value});
+    const data = await post("/api/plan", {script, language_code: $("lang").value, splitter: $("splitter").value});", {script, language_code: $("lang").value});
     beats = data.beats.map(b => b.text);
     clips = [];
     drawBeats();
@@ -177,7 +198,24 @@ $("renderBtn").onclick = async () => {
   } catch (e) { say(e.message); }
   $("renderBtn").disabled = false;
 };
-
+async function upload(url, file) {
+  const form = new FormData();
+  form.append("file", file);
+  const r = await fetch(url, {method: "POST", body: form});
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.detail || r.status);
+  return data;
+}
+for (const [id, url] of [["voiceFile", "/api/dictate"], ["docFile", "/api/document"]]) {
+  $(id).onchange = async () => {
+    try { $("script").value = (await upload(url, $(id).files[0])).text; }
+    catch (e) { say(e.message); }
+  };
+}
+$("prismBtn").onclick = async () => {
+  try { say(JSON.stringify(await post("/api/prism", {text: $("script").value})), true); }
+  catch (e) { say(e.message); }
+};
 (async () => {
   try {
     const h = await (await fetch("/api/health")).json();
