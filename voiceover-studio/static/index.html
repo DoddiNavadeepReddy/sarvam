@@ -286,7 +286,7 @@ function accountMessage(message, ok) {
 
 async function loadAccount() {
   const data = await (await fetch("/api/auth/me")).json();
-  $("guestAuth").hidden = data.authenticated;
+  $("authForm").hidden = data.authenticated;
   $("signedInPanel").hidden = !data.authenticated;
   if (!data.authenticated) {
     accountMessage("Guest mode is ready. Sign in to create private or shared workspaces.", true);
