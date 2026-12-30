@@ -15,10 +15,10 @@ You can also skip typing: dictate a voice note (Dictate) or upload a PDF / photo
 Sarvam products used
 
 Step Product
-Split and tag the script Sarvam 105B (POST /v2/chat/completions, model sarvam-105b)
+Split and tag the script Sarvam 105B (POST /v1/chat/completions, model sarvam-105b)
 Same split with an open-weight model (the "Splitter" picker) Token Factory (POST /v2/chat/completions, model glm5.3)
 Pick the tag for a beat ("Ask Prism for a tag") Sarvam Prism (POST /v2/systemone, model sarvam-prism)
-Speak the script instead of typing it Dictate (POST /v2/dictate)
+Speak the script instead of typing it Dictate (POST /speech-to-text, model saaras:v4)
 Upload a PDF or photo to get the script Document AI Parse (POST /doc-ai/v1/job/parse, model sarvam-vision-v1)
 Translate between supported languages Sarvam Translate (POST /translate, formal mode)
 Speak the beats Bulbul beta TTS (POST /text-to-speech, model from SARVAM_TTS_MODEL)
@@ -78,6 +78,6 @@ The 105B call is one request per script.
 
 ### Song mode (/songs)
 
-Search a song by name or a lyric line (LRCLIB), take its timed lyrics, translate them with Mayura
+Search a song by name or a lyric line (LRCLIB), take its timed lyrics, translate them with Sarvam Translate
 if needed, render each line with Bulbul, and play the lines in sync with a copy of the song you
 already own. Timings come from LRCLIB; the song audio is never uploaded.

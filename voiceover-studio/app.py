@@ -7,36 +7,31 @@ Run:  uvicorn app:app --reload --port 8000
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
+import re
 import uuid
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
-import songs
-
+from pydantic import BaseModel, Field, field_validator
+from starlette.concurrency import run_in_threadpool
+from typing import Literal
+import sarvam_client  # loads .env before auth/store read env vars
 import auth
-import sarvam_client
+import songs
 import store
 # python -c "import app"
 
 BASE = Path(__file__).parent
-MEDIA = BASE / "media"
-MEDIA.mkdir(exist_ok=True)
+MEDIA = Path(os.getenv("SARVAM_CACHE_DIR") or (BASE / "media"))
+MEDIA.mkdir(parents=True, exist_ok=True)
 
 
 def _load_dotenv() -> None:
-    env = BASE / ".env"
-    if not env.exists():
-        return
-    for line in env.read_text(encoding="utf-8-sig").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    sarvam_client.load_dotenv(BASE / ".env")
 
 
 _load_dotenv()
@@ -53,6 +48,14 @@ def _session(request: Request) -> dict | None:
 
 def _workspace_id(request: Request) -> str | None:
     session = _session(request)
+    return session["workspace"]["id"] if session else None
+
+
+def _require_workspace_id(request: Request) -> str | None:
+    token = request.cookies.get(SESSION_COOKIE)
+    session = auth.get_session(token)
+    if token and not session:
+        raise HTTPException(status_code=401, detail="Session expired or invalid. Please sign in again.")
     return session["workspace"]["id"] if session else None
 
 
@@ -73,37 +76,133 @@ def _synthesize(text: str, language_code: str, speaker: str, workspace_id: str |
     return sarvam_client.synthesize(text, language_code, speaker)
 
 
-@app.get("/media/{audio_path:path}")
-def media_file(audio_path: str, request: Request) -> FileResponse:
-    media_root = MEDIA.resolve()
-    path = (MEDIA / audio_path).resolve()
-    if not path.is_relative_to(media_root) or not path.is_file():
-        raise HTTPException(status_code=404, detail="audio file not found")
+def _safe_rel_media_parts(audio_path: str) -> tuple[str, tuple[str, ...]] | None:
+    rel = audio_path.strip("/")
+    if not rel or "\\" in rel or ":" in rel or "\x00" in rel:
+        return None
+    parts = Path(rel).parts
+    if not parts or any(
+        part in ("", ".", "..") or part.endswith((" ", ".")) or any(ord(c) < 32 for c in part)
+        for part in parts
+    ):
+        return None
+    if any(part.lower() == "uploads" for part in parts):
+        return None
+    return rel, parts
 
-    workspace_id = _workspace_id(request)
+
+def _load_atlas_entries() -> list[dict]:
+    atlas_path = BASE / "atlas.json"
+    if not atlas_path.is_file():
+        return []
+    try:
+        raw = json.loads(atlas_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return []
+    if not isinstance(raw, list):
+        return []
+    return [
+        entry
+        for entry in raw
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"].strip()
+    ]
+
+
+def _load_atlas_audio_paths(roots: tuple[Path, ...]) -> set[Path]:
+    allowed: set[Path] = set()
+    for entry in _load_atlas_entries():
+        audio_file = entry.get("audio_file")
+        if not isinstance(audio_file, str) or not audio_file.startswith("/media/"):
+            continue
+        parsed = _safe_rel_media_parts(audio_file.removeprefix("/media/"))
+        if not parsed:
+            continue
+        rel, _ = parsed
+        for root in roots:
+            workspaces_root = (root / "workspaces").resolve()
+            candidate = (root / rel).resolve()
+            if (
+                candidate.is_relative_to(root)
+                and not candidate.is_relative_to(workspaces_root)
+                and candidate.suffix.lower() == ".wav"
+                and candidate.is_file()
+            ):
+                allowed.add(candidate)
+    return allowed
+
+
+def _resolve_media_path(audio_path: str, workspace_id: str | None) -> Path | None:
+    parsed = _safe_rel_media_parts(audio_path)
+    if not parsed:
+        return None
+    rel, _ = parsed
+
+    media_root = MEDIA.resolve()
+    cache_root = sarvam_client.CACHE_DIR.resolve()
+    roots = (media_root,) if cache_root == media_root else (media_root, cache_root)
+
+    candidate: Path | None = None
+    chosen_root: Path | None = None
+    for root in roots:
+        c = (root / rel).resolve()
+        if c.is_relative_to(root) and c.is_file() and c.suffix.lower() == ".wav":
+            if not c.is_relative_to((root / "uploads").resolve()):
+                candidate = c
+                chosen_root = root
+                break
+    if candidate is None or chosen_root is None:
+        return None
+
+    workspaces_root = (chosen_root / "workspaces").resolve()
     if workspace_id:
         allowed_root = (MEDIA / "workspaces" / workspace_id).resolve()
-        is_workspace_audio = path.is_relative_to(allowed_root)
-        atlas_path = BASE / "atlas.json"
-        atlas_audio = set()
-        if atlas_path.exists():
-            atlas_audio = {str(entry.get("audio_file", "")).removeprefix("/media/") for entry in json.loads(atlas_path.read_text(encoding="utf-8"))}
-        if not is_workspace_audio and audio_path not in atlas_audio:
-            raise HTTPException(status_code=404, detail="audio file not found")
-    elif Path(audio_path).parts and Path(audio_path).parts[0].lower() == "workspaces":
-        raise HTTPException(status_code=404, detail="audio file not found")
+        is_workspace_audio = (
+            candidate.is_relative_to(allowed_root)
+            and not candidate.is_relative_to((allowed_root / "uploads").resolve())
+        )
+        if is_workspace_audio:
+            return candidate
+        if candidate in _load_atlas_audio_paths(roots):
+            return candidate
+        return None
 
-    return FileResponse(path)
+    if candidate.is_relative_to(workspaces_root):
+        return None
+    return candidate
+
+
+@app.get("/media/{audio_path:path}")
+def media_file(audio_path: str, request: Request) -> FileResponse:
+    path = _resolve_media_path(audio_path, _require_workspace_id(request))
+    if path is None:
+        raise HTTPException(status_code=404, detail="audio file not found")
+    return FileResponse(path, media_type="audio/wav", headers={"X-Content-Type-Options": "nosniff"})
+
+
+def _require_non_blank(value: str, label: str) -> str:
+    if not value.strip():
+        raise ValueError(f"{label} must not be empty")
+    return value
 
 
 class PlanIn(BaseModel):
     script: str = Field(min_length=1)
     language_code: str = "hi-IN"
-    splitter: str = "sarvam"  # "sarvam" = Sarvam 105B, "open" = open-weight model from Token Factory
+    splitter: Literal["sarvam", "open"] = "sarvam"  # "sarvam" = Sarvam 105B, "open" = open-weight model from Token Factory
+
+    @field_validator("script")
+    @classmethod
+    def _non_empty_script(cls, v: str) -> str:
+        return _require_non_blank(v, "script")
 
 
 class Beat(BaseModel):
     text: str = Field(min_length=1)
+
+    @field_validator("text")
+    @classmethod
+    def _non_empty_beat(cls, v: str) -> str:
+        return _require_non_blank(v, "beat text")
 
 
 class RenderIn(BaseModel):
@@ -115,18 +214,28 @@ class RenderIn(BaseModel):
 class FlagIn(BaseModel):
     clip_id: str
     issue: str
-    note: str = ""
+    note: str = Field(default="", max_length=2000)
 
 
 class VoteIn(BaseModel):
-    entry_id: str
+    entry_id: str = Field(min_length=1, max_length=200)
     verdict: str  # ok | ignored | leaked
+
+    @field_validator("entry_id")
+    @classmethod
+    def _non_empty_entry_id(cls, v: str) -> str:
+        return _require_non_blank(v, "entry_id")
 
 
 class TranslateIn(BaseModel):
     text: str = Field(min_length=1)
     target_language_code: str
     source_language_code: str = "en-IN"
+
+    @field_validator("text")
+    @classmethod
+    def _non_empty_text(cls, v: str) -> str:
+        return _require_non_blank(v, "text")
 
 
 class RoundtripIn(BaseModel):
@@ -158,17 +267,44 @@ class ActivateWorkspaceIn(BaseModel):
 class SongSearchIn(BaseModel):
     q: str = Field(min_length=1)
 
+    @field_validator("q")
+    @classmethod
+    def _non_empty_q(cls, v: str) -> str:
+        return _require_non_blank(v, "q")
+
+
+class SongLine(BaseModel):
+    time: float = Field(ge=0)
+    text: str = Field(min_length=1)
+
+    @field_validator("time", mode="before")
+    @classmethod
+    def _valid_time(cls, v: object) -> float:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+            raise ValueError("time must be a finite non-negative number")
+        return float(v)
+
+    @field_validator("text")
+    @classmethod
+    def _non_empty_song_text(cls, v: str) -> str:
+        return _require_non_blank(v, "text")
+
 
 class SongLinesIn(BaseModel):
-    lines: list[dict]
+    lines: list[SongLine] = Field(min_length=1)
     target_language_code: str
     source_language_code: str = "en-IN"
 
 
 class SongRenderIn(BaseModel):
-    lines: list[dict]           # [{"time": 12.5, "text": "..."}]
+    lines: list[SongLine] = Field(min_length=1)  # [{"time": 12.5, "text": "..."}]
     language_code: str = "te-IN"
     speaker: str = ""
+
+
+def _is_https(request: Request) -> bool:
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return request.url.scheme == "https" or proto == "https"
 
 
 def _set_session_cookie(response: Response, request: Request, token: str) -> None:
@@ -177,7 +313,7 @@ def _set_session_cookie(response: Response, request: Request, token: str) -> Non
         token,
         max_age=auth.SESSION_DAYS * 86400,
         httponly=True,
-        secure=request.url.scheme == "https",
+        secure=_is_https(request),
         samesite="lax",
         path="/",
     )
@@ -206,14 +342,29 @@ def login(body: LoginIn, request: Request, response: Response) -> dict:
 @app.post("/api/auth/logout")
 def logout(request: Request, response: Response) -> dict:
     auth.logout(request.cookies.get(SESSION_COOKIE))
-    response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="lax")
+    response.delete_cookie(
+        SESSION_COOKIE,
+        path="/",
+        httponly=True,
+        secure=_is_https(request),
+        samesite="lax",
+    )
     return {"ok": True}
 
 
 @app.get("/api/auth/me")
-def auth_me(request: Request) -> dict:
-    session = _session(request)
+def auth_me(request: Request, response: Response) -> dict:
+    token = request.cookies.get(SESSION_COOKIE)
+    session = auth.get_session(token)
     if not session:
+        if token:
+            response.delete_cookie(
+                SESSION_COOKIE,
+                path="/",
+                httponly=True,
+                secure=_is_https(request),
+                samesite="lax",
+            )
         return {
             "authenticated": False,
             "workspace": {"id": "guest", "name": "Guest workspace", "kind": "guest"},
@@ -283,7 +434,8 @@ def song_search(body: SongSearchIn) -> dict:
     except songs.SongError as e:
         raise HTTPException(status_code=502, detail=str(e))
     for h in hits:
-        h["lines"] = songs.parse_lrc(h["syncedLyrics"]) if h.get("syncedLyrics") else []
+        synced = h.get("syncedLyrics")
+        h["lines"] = songs.parse_lrc(synced) if isinstance(synced, str) else []
     return {"results": hits}
 
 
@@ -291,11 +443,15 @@ def song_search(body: SongSearchIn) -> dict:
 def song_lines(body: SongLinesIn) -> dict:
     if body.source_language_code not in sarvam_client.SUPPORTED_LANGUAGES or body.target_language_code not in sarvam_client.SUPPORTED_LANGUAGES:
         raise HTTPException(status_code=400, detail="Choose a supported source and target language.")
+    if body.source_language_code == body.target_language_code:
+        raise HTTPException(status_code=400, detail="Choose a different source and target language.")
+    if any(len(line.text) > 2000 for line in body.lines):
+        raise HTTPException(status_code=400, detail="Each lyric line must be 2000 characters or fewer.")
     out = []
     for line in body.lines:
         try:
             text = sarvam_client.translate_text(
-                line["text"],
+                line.text,
                 body.target_language_code,
                 body.source_language_code,
             )
@@ -303,7 +459,7 @@ def song_lines(body: SongLinesIn) -> dict:
             raise HTTPException(status_code=502, detail=str(e))
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
-        out.append({"time": line["time"], "text": text})
+        out.append({"time": line.time, "text": text})
     return {"lines": out}
 
 
@@ -311,15 +467,20 @@ def song_lines(body: SongLinesIn) -> dict:
 def song_render(body: SongRenderIn, request: Request) -> dict:
     if body.language_code not in sarvam_client.VOICE_LANGUAGES:
         raise HTTPException(status_code=400, detail="Text only: voice not available yet.")
-    speaker = body.speaker.strip() or os.getenv("SARVAM_SPEAKER", "")
-    workspace_id = _workspace_id(request)
+    if any(len(line.text) > sarvam_client.MAX_CHARS for line in body.lines):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Each line must be {sarvam_client.MAX_CHARS} characters or fewer.",
+        )
+    speaker = body.speaker.strip() or os.getenv("SARVAM_SPEAKER", "").strip()
+    workspace_id = _require_workspace_id(request)
     out = []
     for line in body.lines:
         try:
-            path, from_cache = _synthesize(line["text"], body.language_code, speaker, workspace_id)
+            path, from_cache = _synthesize(line.text, body.language_code, speaker, workspace_id)
         except sarvam_client.SarvamError as e:
             raise HTTPException(status_code=502, detail=str(e))
-        out.append({"time": line["time"], "text": line["text"],
+        out.append({"time": line.time, "text": line.text,
                     "audio_file": _audio_url(path, workspace_id), "from_cache": from_cache})
     return {"lines": out}
 
@@ -364,16 +525,25 @@ def plan(body: PlanIn) -> dict:
 def render(body: RenderIn, request: Request) -> dict:
     if body.language_code not in sarvam_client.VOICE_LANGUAGES:
         raise HTTPException(status_code=400, detail="Text only: voice not available yet.")
-    speaker = body.speaker.strip() or os.getenv("SARVAM_SPEAKER", "")
-    workspace_id = _workspace_id(request)
-    clips = []
+    if any(len(beat.text) > sarvam_client.MAX_CHARS for beat in body.beats):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Each beat must be {sarvam_client.MAX_CHARS} characters or fewer.",
+        )
+    speaker = body.speaker.strip() or os.getenv("SARVAM_SPEAKER", "").strip()
+    workspace_id = _require_workspace_id(request)
+    rendered = []
     for beat in body.beats:
         try:
             path, from_cache = _synthesize(beat.text, body.language_code, speaker, workspace_id)
         except sarvam_client.SarvamError as e:
             raise HTTPException(status_code=502, detail=str(e))
+        rendered.append((beat.text, path, from_cache))
+
+    clips = []
+    for text, path, from_cache in rendered:
         clip = store.add_clip(
-            text=beat.text,
+            text=text,
             language_code=body.language_code,
             speaker=speaker,
             model=sarvam_client.TTS_MODEL,
@@ -386,7 +556,7 @@ def render(body: RenderIn, request: Request) -> dict:
 
 @app.post("/api/flag")
 def flag(body: FlagIn, request: Request) -> dict:
-    workspace_id = _workspace_id(request)
+    workspace_id = _require_workspace_id(request)
     if not store.get_clip(body.clip_id, workspace_id):
         raise HTTPException(status_code=404, detail="unknown clip id")
     if body.issue not in store.ISSUES:
@@ -400,59 +570,74 @@ def issues() -> dict:
 
 
 @app.post("/api/feedback", response_class=PlainTextResponse, status_code=201)
-def submit_feedback(
+async def submit_feedback(
     request: Request,
     message: str = Form(..., min_length=5, max_length=2000),
-    category: str = Form("general"),
+    category: str | None = Form(None),
 ) -> str:
-    if category not in ("general", "bug", "suggestion"):
+    form_data = await request.form()
+    if "category" in form_data and not str(form_data["category"]).strip():
         raise HTTPException(status_code=400, detail="Choose a valid feedback category.")
-    store.add_feedback(category, message, _workspace_id(request))
+    chosen_category = "general" if category is None else category
+    if chosen_category not in ("general", "bug", "suggestion"):
+        raise HTTPException(status_code=400, detail="Choose a valid feedback category.")
+    cleaned = message.strip()
+    if len(cleaned) < 5:
+        raise HTTPException(status_code=422, detail="Feedback message must be at least 5 characters.")
+    store.add_feedback(chosen_category, cleaned, _require_workspace_id(request))
     return "Thanks for sharing your feedback."
 
 
 @app.get("/api/atlas")
 def atlas_data(request: Request) -> dict:
-    f = BASE / "atlas.json"
-    if not f.exists():
+    workspace_id = _require_workspace_id(request)
+    entries = _load_atlas_entries()
+    if not entries:
         return {"entries": [], "votes": {}}
-    entries = json.loads(f.read_text(encoding="utf-8"))
     votes: dict[str, dict[str, int]] = {}
-    for v in store.list_votes(_workspace_id(request)):
-        per = votes.setdefault(v["entry_id"], {})
-        per[v["verdict"]] = per.get(v["verdict"], 0) + 1
+    for v in store.list_votes(workspace_id):
+        entry_id = v.get("entry_id")
+        verdict = v.get("verdict")
+        if not isinstance(entry_id, str) or verdict not in ("ok", "ignored", "leaked"):
+            continue
+        per = votes.setdefault(entry_id, {})
+        per[verdict] = per.get(verdict, 0) + 1
     return {"entries": entries, "votes": votes}
 
 
 @app.post("/api/atlas/vote")
 def atlas_vote(body: VoteIn, request: Request) -> dict:
+    workspace_id = _require_workspace_id(request)
     if body.verdict not in ("ok", "ignored", "leaked"):
         raise HTTPException(status_code=400, detail="verdict must be ok, ignored or leaked")
-    return store.add_vote(body.entry_id, body.verdict, _workspace_id(request))
+    valid_ids = {entry["id"] for entry in _load_atlas_entries()}
+    if body.entry_id not in valid_ids:
+        raise HTTPException(status_code=404, detail="unknown atlas entry id")
+    return store.add_vote(body.entry_id, body.verdict, workspace_id)
 
 
 @app.post("/api/translate")
 def translate(body: TranslateIn) -> dict:
     try:
         return {"text": sarvam_client.translate_text(body.text, body.target_language_code, body.source_language_code)}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
     except sarvam_client.SarvamError as e:
         raise HTTPException(status_code=502, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @app.post("/api/roundtrip")
 def roundtrip(body: RoundtripIn, request: Request) -> dict:
     """Speak a rendered clip back with Saaras and list the words it did not hear."""
-    workspace_id = _workspace_id(request)
+    workspace_id = _require_workspace_id(request)
     clip = store.get_clip(body.clip_id, workspace_id)
     if not clip:
         raise HTTPException(status_code=404, detail="unknown clip id")
-    audio_path = clip["audio_file"].removeprefix("/media/")
-    path = (MEDIA / audio_path).resolve()
-    if not path.is_relative_to(MEDIA.resolve()):
+    audio_file = str(clip.get("audio_file") or "")
+    if not audio_file.startswith("/media/"):
         raise HTTPException(status_code=404, detail="audio file is missing for this clip")
-    if not path.exists():
+    path = _resolve_media_path(audio_file.removeprefix("/media/"), workspace_id)
+    if path is None:
         raise HTTPException(status_code=404, detail="audio file is missing for this clip")
     try:
         transcript = sarvam_client.transcribe(path, clip["language_code"])
@@ -465,21 +650,71 @@ def roundtrip(body: RoundtripIn, request: Request) -> dict:
 
 
 class PrismIn(BaseModel):
-    text: str = Field(min_length=1)
+    text: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("text")
+    @classmethod
+    def _non_empty_text(cls, v: str) -> str:
+        return _require_non_blank(v, "text")
 
 
 UPLOADS = MEDIA / "uploads"
 UPLOADS.mkdir(exist_ok=True)
 
 
-async def _save_upload(file: UploadFile, workspace_id: str | None = None) -> Path:
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+
+
+def _validate_upload_bytes(suffix: str, data: bytes) -> None:
+    if suffix == ".wav":
+        if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+            raise HTTPException(status_code=400, detail="Upload a valid WAV audio file.")
+    elif suffix == ".pdf":
+        if not data.lstrip().startswith(b"%PDF-"):
+            raise HTTPException(status_code=400, detail="Upload a valid PDF file.")
+    elif suffix == ".png":
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise HTTPException(status_code=400, detail="Upload a valid PNG image.")
+    elif suffix in {".jpg", ".jpeg"}:
+        if not data.startswith(b"\xff\xd8\xff"):
+            raise HTTPException(status_code=400, detail="Upload a valid JPEG image.")
+
+
+async def _save_upload(
+    file: UploadFile,
+    workspace_id: str | None = None,
+    allowed_suffixes: set[str] | None = None,
+    max_bytes: int | None = None,
+) -> Path:
+    if workspace_id is not None and not re.fullmatch(r"[a-f0-9]{32}", workspace_id):
+        raise HTTPException(status_code=400, detail="Invalid workspace id.")
+    allowed = allowed_suffixes or {".wav", ".pdf", ".png", ".jpg", ".jpeg"}
     suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in {".wav", ".pdf", ".png", ".jpg", ".jpeg"}:
-        suffix = ".bin"
+    if suffix not in allowed:
+        expected = ", ".join(sorted(allowed))
+        raise HTTPException(status_code=400, detail=f"Unsupported file type. Expected: {expected}.")
+
+    limit = MAX_UPLOAD_BYTES if max_bytes is None else max_bytes
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(status_code=413, detail=f"Uploaded file exceeds the {max(1, limit // (1024 * 1024))} MB limit.")
+        chunks.append(chunk)
+
+    data = b"".join(chunks)
+    if not data:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    _validate_upload_bytes(suffix, data)
+
     upload_dir = UPLOADS if not workspace_id else MEDIA / "workspaces" / workspace_id / "uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
     dest = upload_dir / f"{uuid.uuid4().hex}{suffix}"
-    dest.write_bytes(await file.read())
+    dest.write_bytes(data)
     return dest
 
 
@@ -488,6 +723,8 @@ def prism(body: PrismIn) -> dict:
     """Sarvam Prism picks the tag that fits a beat, or says none is needed."""
     try:
         return sarvam_client.prism_tag(body.text)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except sarvam_client.SarvamError as e:
         raise HTTPException(status_code=502, detail=str(e))
 
@@ -495,9 +732,11 @@ def prism(body: PrismIn) -> dict:
 @app.post("/api/dictate")
 async def dictate(request: Request, file: UploadFile = File(...), language_code: str = Form("auto")) -> dict:
     """Dictate a voice note into the script box (30 s or less)."""
-    dest = await _save_upload(file, _workspace_id(request))
+    if language_code != "auto" and language_code not in sarvam_client.SUPPORTED_LANGUAGES:
+        raise HTTPException(status_code=400, detail="Choose a supported language or 'auto'.")
+    dest = await _save_upload(file, _require_workspace_id(request), allowed_suffixes={".wav"})
     try:
-        return sarvam_client.dictate(dest, language_code)
+        return await run_in_threadpool(sarvam_client.dictate, dest, language_code)
     except sarvam_client.SarvamError as e:
         raise HTTPException(status_code=502, detail=str(e))
     finally:
@@ -507,9 +746,15 @@ async def dictate(request: Request, file: UploadFile = File(...), language_code:
 @app.post("/api/document")
 async def document(request: Request, file: UploadFile = File(...), language: str = Form("en-IN")) -> dict:
     """Document AI Parse: a PDF or photo becomes the script."""
-    dest = await _save_upload(file, _workspace_id(request))
+    if language not in sarvam_client.SUPPORTED_LANGUAGES:
+        raise HTTPException(status_code=400, detail="Choose a supported language.")
+    dest = await _save_upload(
+        file,
+        _require_workspace_id(request),
+        allowed_suffixes={".pdf", ".png", ".jpg", ".jpeg"},
+    )
     try:
-        return {"text": sarvam_client.parse_document(dest, language)}
+        return {"text": await run_in_threadpool(sarvam_client.parse_document, dest, language)}
     except sarvam_client.SarvamError as e:
         raise HTTPException(status_code=502, detail=str(e))
     finally:

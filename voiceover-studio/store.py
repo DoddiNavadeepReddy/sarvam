@@ -4,15 +4,30 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 import uuid
 from pathlib import Path
 
-DATA_DIR = Path("data")
+_DEFAULT_DATA_DIR = Path(__file__).resolve().parent / "data"
+DATA_DIR = _DEFAULT_DATA_DIR
 CLIPS = DATA_DIR / "clips.jsonl"
 FLAGS = DATA_DIR / "flags.jsonl"
 VOTES = DATA_DIR / "atlas_votes.jsonl"
 FEEDBACK = DATA_DIR / "feedback.jsonl"
+_FILE_LOCKS: dict[Path, threading.Lock] = {}
+_FILE_LOCKS_GUARD = threading.Lock()
+
+
+def _lock_for(path: Path) -> threading.Lock:
+    resolved = path.resolve()
+    with _FILE_LOCKS_GUARD:
+        lock = _FILE_LOCKS.get(resolved)
+        if lock is None:
+            lock = threading.Lock()
+            _FILE_LOCKS[resolved] = lock
+        return lock
+
 
 ISSUES = [
     "tag ignored",
@@ -27,15 +42,19 @@ ISSUES = [
 
 def _append(path: Path, row: dict) -> dict:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    line = json.dumps(row, ensure_ascii=False) + "\n"
+    with _lock_for(path):
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line)
     return row
 
 
 def _workspace_path(path: Path, workspace_id: str | None) -> Path:
-    if not workspace_id or workspace_id == "guest":
+    if workspace_id is None or workspace_id == "guest":
+        if path.parent == _DEFAULT_DATA_DIR and DATA_DIR != _DEFAULT_DATA_DIR:
+            return DATA_DIR / path.name
         return path
-    if not re.fullmatch(r"[a-f0-9]{32}", workspace_id):
+    if not isinstance(workspace_id, str) or not re.fullmatch(r"[a-f0-9]{32}", workspace_id):
         raise ValueError("Invalid workspace id.")
     return DATA_DIR / "workspaces" / workspace_id / path.name
 
@@ -44,10 +63,16 @@ def _read(path: Path) -> list[dict]:
     if not path.exists():
         return []
     rows = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         line = line.strip()
-        if line:
-            rows.append(json.loads(line))
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
     return rows
 
 
@@ -77,7 +102,7 @@ def list_clips(workspace_id: str | None = None) -> list[dict]:
 
 def get_clip(clip_id: str, workspace_id: str | None = None) -> dict | None:
     for c in list_clips(workspace_id):
-        if c["id"] == clip_id:
+        if c.get("id") == clip_id:
             return c
     return None
 

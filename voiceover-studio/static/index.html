@@ -3,200 +3,468 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Studio</title>
-<style>
-  :root { --ink:#151b2d; --muted:#667085; --line:#e4e7ec; --bg:#f7f8fc; --card:#fff; --accent:#5b4bff; --accent-dark:#4435df; --soft:#eeecff; --warn:#c2410c; --shadow:0 18px 45px rgba(27, 33, 67, .08); }
-  * { box-sizing: border-box; }
-  body { position:relative; isolation:isolate; min-height:100vh; margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  body::before, body::after { content:""; position:fixed; z-index:-1; inset:-28vmax; pointer-events:none; filter:blur(70px); transform:translate3d(0,0,0); }
-  body::before { opacity:.62; background:radial-gradient(ellipse at 32% 38%, rgba(113,96,255,.34), transparent 38%), radial-gradient(ellipse at 73% 65%, rgba(64,196,190,.25), transparent 36%); }
-  body::after { opacity:.42; background:radial-gradient(ellipse at 70% 28%, rgba(255,152,119,.24), transparent 36%), radial-gradient(ellipse at 32% 78%, rgba(142,110,255,.28), transparent 38%); }
-  @keyframes fluid-drift { from { transform:translate3d(-2%, -1%, 0) scale(1); } to { transform:translate3d(2%, 1.5%, 0) scale(1.05); } }
-  @media (prefers-reduced-motion:no-preference) {
-    body::before { animation:fluid-drift 32s ease-in-out infinite alternate; }
-    body::after { animation:fluid-drift 43s ease-in-out -12s infinite alternate-reverse; }
-  }
-  body.motion-paused::before, body.motion-paused::after { animation-play-state:paused; }
-  @media (prefers-reduced-motion:reduce) { .motion-toggle { display:none; } }
-  main { position:relative; max-width: 880px; margin: 0 auto; padding: 28px 20px 64px; }
-  header { display:flex; align-items:center; justify-content:flex-end; gap:20px; margin-bottom:34px; }
-  nav { display:flex; gap:8px; flex-wrap:wrap; }
-  nav a { color:var(--muted); text-decoration:none; padding:8px 11px; border-radius:9px; font-size:13px; }
-  nav a:hover, nav a[aria-current="page"] { background:var(--soft); color:var(--accent-dark); }
-  h1 { font-size:clamp(30px, 5vw, 44px); line-height:1.05; letter-spacing:-.045em; margin:0 0 10px; }
-  .hero { max-width:680px; margin-bottom:24px; }
-  .sub { color: var(--muted); margin: 0; font-size: 15px; }
-  .card { background:rgba(255,255,255,.78); border:1px solid rgba(228,231,236,.9); border-radius:18px; padding:22px; margin-bottom:16px; box-shadow:var(--shadow); backdrop-filter:blur(18px); }
-  label { display:block; font-size: 13px; font-weight: 700; margin: 14px 0 6px; }
-  textarea, select, input[type=text] { width:100%; font:inherit; font-size:max(1rem, 1em); padding:12px 13px; border:1px solid #cfd4df; border-radius:10px; background:#fff; color:var(--ink); }
-  textarea { resize: vertical; min-height: 96px; }
-  button { min-height:46px; font: inherit; font-weight:700; padding:10px 16px; border-radius:10px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; transition:transform .15s ease, background .15s ease; }
-  button:hover:not(:disabled) { background:var(--accent-dark); transform:translateY(-1px); }
-  button.ghost { background:#fff; color:var(--ink); border-color:var(--line); }
-  button.ghost:hover:not(:disabled) { background:#f7f7ff; color:var(--accent-dark); }
-  button:disabled { opacity:.5; cursor: default; }
-  :is(button, input, select, textarea, a):focus-visible { outline:3px solid rgba(91,75,255,.35); outline-offset:2px; }
-  .row { display:flex; gap:10px; flex-wrap: wrap; align-items: end; }
-  .row > div { flex: 1 1 180px; }
-  .tools { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; margin-top:18px; }
-  .tools[hidden], [hidden] { display:none !important; }
-  .tool { padding:12px; border:1px solid var(--line); border-radius:12px; background:rgba(250,250,255,.72); backdrop-filter:blur(12px); }
-  .tool label { margin-top:0; }
-  .tool input[type=file] { width:100%; font:inherit; font-size:13px; }
-  .tool button { width:100%; margin-top:8px; }
-  .beat { border:1px solid var(--line); border-radius: 13px; padding: 14px; margin-top: 10px; background:rgba(255,255,255,.82); backdrop-filter:blur(14px); }
-  .beat .meta { font-size: 12px; color: var(--muted); display:flex; justify-content: space-between; }
-  .beat .meta .over { color: var(--warn); font-weight: 600; }
-  audio { width:100%; margin-top: 6px; }
-  .flagbox { display:none; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
-  .flagbox.open { display:block; }
-  .flagbox .row { margin-top: 6px; }
-  .pill { display:inline-block; font-size:12px; padding: 3px 9px; border-radius: 999px; background:var(--soft); color:var(--accent-dark); font-weight:700; }
-  .motion-toggle { min-height:38px; padding:7px 10px; font-size:12px; white-space:nowrap; }
-  .clip-actions { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:9px; }
-  .clip-actions a { font-size:13px; font-weight:700; }
-  .result { margin:8px 0 0; font-size:13px; white-space:pre-wrap; }
-  .result.ok { color:#15803d; }
-  .result.err { color:var(--warn); }
-  .account-card h2 { font-size:19px; margin:0 0 4px; }
-  .account-card .account-copy { color:var(--muted); font-size:13px; margin:0 0 14px; }
-  .account-status { min-height:20px; margin:10px 0 0; font-size:13px; }
-  .invite-code { display:inline-block; padding:4px 8px; border-radius:7px; background:var(--soft); font-family:ui-monospace,monospace; }
-  .feedback-dialog { width:min(560px, calc(100vw - 28px)); max-width:none; max-height:calc(100dvh - 32px); margin:auto; padding:24px; border:1px solid var(--line); border-radius:18px; background:var(--card); color:var(--ink); box-shadow:var(--shadow); overflow:auto; }
-  .feedback-dialog::backdrop { background:rgba(18,20,32,.58); overflow:hidden; overscroll-behavior:contain; }
-  .feedback-dialog:modal { overscroll-behavior:contain; }
-  .dialog-heading { display:flex; justify-content:space-between; align-items:center; gap:16px; }
-  .dialog-heading h2 { font-size:20px; margin:0; }
-  .dialog-heading .close { min-width:46px; padding:8px; }
-  .feedback-copy, .feedback-help { color:var(--muted); font-size:13px; }
-  .feedback-dialog textarea { min-height:130px; }
-  .feedback-status { min-height:20px; margin:10px 0 0; font-size:13px; }
-  .ok { color:#15803d; font-size:13px; }
-  .err { color: var(--warn); font-size: 13px; white-space: pre-wrap; }
-  footer { margin-top: 24px; font-size: 12px; color: var(--muted); display:flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-  a { color: var(--accent); }
-  @media (max-width:600px) { body::before, body::after { filter:blur(48px); } main { padding:20px 14px 48px; } header { align-items:stretch; flex-direction:column; margin-bottom:28px; } nav { width:100%; } nav a { flex:1; text-align:center; } .motion-toggle { align-self:flex-end; } .card { padding:17px; border-radius:15px; } }
-</style>
+<title>Sarvam Voiceover Studio — Expressive Indic Voiceover</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/studio.css">
 </head>
 <body>
-<main>
-  <header>
-    <nav aria-label="Primary navigation"><a href="/" aria-current="page">Studio</a><a href="/songs">Song mode</a><a href="/atlas">Tag Atlas</a></nav>
-    <button id="motionToggle" class="ghost motion-toggle" type="button">Pause background</button>
+<a href="#page-title" class="skip-link visually-hidden">Skip to main content</a>
+
+<div class="page-shell">
+  <header class="site-header">
+    <a class="brand-lockup" href="/">
+      <svg class="brand-emblem" viewBox="0 0 64 64" aria-hidden="true" fill="none">
+        <g stroke="#b87d52" stroke-width="1.35">
+          <polygon points="32,5 54,18 54,46 32,59 10,46 10,18" opacity="0.72"/>
+          <polygon points="32,9 51,28 32,55 13,28" opacity="0.45"/>
+          <circle cx="32" cy="32" r="18" stroke="#9e5a36" opacity="0.65"/>
+        </g>
+        <path d="M21 32c0-4.2 3.3-7 6.8-7 4 0 5.9 3.6 8.4 7 2.5 3.4 4.4 7 8.4 7 3.5 0 6.8-2.8 6.8-7s-3.3-7-6.8-7c-4 0-5.9 3.6-8.4 7-2.5 3.4-4.4 7-8.4 7-3.5 0-6.8-2.8-6.8-7Z" stroke="#6f361f" stroke-width="2.1" transform="translate(-4.2 0)"/>
+      </svg>
+      <span class="brand-text">
+        <span class="brand-title">SARVAM //</span>
+        <span class="brand-subtitle">VOICEOVER STUDIO 2026</span>
+      </span>
+    </a>
+
+    <nav class="pill-nav" aria-label="Primary">
+      <a href="/" aria-current="page">Studio</a>
+      <a href="/songs">Song Mode</a>
+      <a href="/atlas">Tag Atlas</a>
+      <a href="#workspace-section">Workspaces</a>
+      <button id="navFeedback" type="button" class="nav-pill-btn">Feedback</button>
+    </nav>
+
+    <div class="header-meta">
+      <div class="live-badge">
+        <span>LIVE: BETA LAB //</span>
+        <span>BENGALURU</span>
+      </div>
+      <div class="avatar-stack" aria-hidden="true">
+        <span class="avatar-chip avatar-chip--1">S</span>
+        <span class="avatar-chip avatar-chip--2">A</span>
+        <span class="avatar-chip avatar-chip--3">V</span>
+      </div>
+      <a href="#studio-workbench" id="headerStartBtn" class="btn btn-cta-gold">START SCRIPT →</a>
+      <button id="motionToggle" class="ghost motion-toggle" type="button">Pause motion</button>
+    </div>
   </header>
-  <section class="hero">
-    <h1>Give every line a voice.</h1>
-    <p class="sub">Turn a script into expressive Indian-language voiceover, then listen, review, and flag anything that sounds off. <span class="pill">Sarvam Indus AI</span></p>
-  </section>
 
-  <section class="card account-card" aria-labelledby="accountHeading">
-    <h2 id="accountHeading">People & workspaces</h2>
-    <p class="account-copy">Use the guest workspace, keep work in your personal space, or collaborate in a team. Team workspaces have no member cap.</p>
-    <form id="authForm" action="/api/auth/login" method="post" autocomplete="on">
-      <div class="row">
-        <div><label for="authEmail">Email</label><input id="authEmail" name="email" type="email" autocomplete="username" spellcheck="false" required></div>
-        <div><label for="authPassword">Password</label><input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="10" required></div>
-      </div>
-      <div class="clip-actions">
-        <button id="loginBtn" type="submit" name="authAction" value="login" class="ghost">Sign in</button>
-        <button id="registerBtn" type="submit" name="authAction" value="register">Create personal account</button>
-      </div>
-    </form>
-    <div id="signedInPanel" hidden>
-      <p id="signedInAs" class="account-copy"></p>
-      <label for="workspaceSelect">Active workspace</label>
-      <select id="workspaceSelect"></select>
-      <div class="tools">
-        <div class="tool">
-          <label for="teamName">Create a team workspace</label>
-          <input id="teamName" type="text" maxlength="80" placeholder="Team name">
-          <button id="createTeamBtn" type="button" class="ghost">Create team</button>
+  <main id="main-content">
+    <section class="hero-grid" aria-labelledby="page-title">
+      <div class="hero-copy">
+        <p class="eyebrow">01 // THE INDIC VOICE LAB</p>
+        <h1 id="page-title" class="hero-title" tabindex="-1">GIVE EVERY<br>INDIC LINE<br>A VOICE.</h1>
+        <p class="hero-lead">India's expressive voiceover studio by Sarvam AI. Split scripts into tagged beats, synthesize across Indian languages, verify pronunciation with Saaras, and flag issues in one place.</p>
+        <div class="hero-actions">
+          <a href="#studio-workbench" id="heroStartBtn" class="btn">Start Scripting <span class="btn-index">[01]</span></a>
+          <a href="/atlas" class="btn ghost">Explore Tag Atlas <span class="btn-index">[02]</span></a>
         </div>
-        <div class="tool">
-          <label for="inviteCode">Join a team</label>
-          <input id="inviteCode" type="text" autocomplete="off" placeholder="Paste an invite code">
-          <button id="joinTeamBtn" type="button" class="ghost">Join team</button>
+        <dl class="hero-metrics">
+          <div class="metric-item">
+            <dd class="metric-value">23</dd>
+            <dt class="metric-label">SCRIPT LANGUAGES</dt>
+          </div>
+          <div class="metric-item">
+            <dd class="metric-value">11</dd>
+            <dt class="metric-label">VOICE LANGUAGES</dt>
+          </div>
+          <div class="metric-item">
+            <dd class="metric-value">8</dd>
+            <dt class="metric-label">SARVAM APIS</dt>
+          </div>
+          <div class="metric-item">
+            <dd id="heroCharLimit" class="metric-value">500</dd>
+            <dt class="metric-label">CHAR BEAT LIMIT</dt>
+          </div>
+        </dl>
+      </div>
+
+      <div class="hero-stage">
+        <div class="stage-aura" aria-hidden="true"></div>
+
+        <div class="stage-top-bar">
+          <div class="telemetry-stack">
+            <div class="glass-badge">
+              <span class="glass-badge-eyebrow">BULBUL //</span>
+              <span id="stageTtsModel" class="glass-badge-sub">LATEST TTS MODEL</span>
+            </div>
+            <div class="glass-badge">
+              <span class="glass-badge-eyebrow">BEAT LIMIT:</span>
+              <span id="stageCharLimit" class="glass-badge-stat">500 chars</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="infinity-canvas">
+          <span class="glyph-orb glyph-orb--a" aria-hidden="true">अ</span>
+          <span class="glyph-orb glyph-orb--b" aria-hidden="true">क</span>
+          <span class="glyph-orb glyph-orb--c" aria-hidden="true">त</span>
+          <span class="glyph-orb glyph-orb--d" aria-hidden="true">स</span>
+
+          <svg class="infinity-svg" viewBox="0 0 600 340" aria-hidden="true" fill="none">
+          <defs>
+            <linearGradient id="glassTubeGrad" x1="60" y1="90" x2="540" y2="250" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#fff8ee" stop-opacity="0.92"/>
+              <stop offset="35%" stop-color="#f7e4cf" stop-opacity="0.62"/>
+              <stop offset="65%" stop-color="#dfe4ff" stop-opacity="0.66"/>
+              <stop offset="100%" stop-color="#eef3ff" stop-opacity="0.9"/>
+            </linearGradient>
+            <linearGradient id="ribbonWarm" x1="80" y1="170" x2="520" y2="170" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#e59a4c" stop-opacity="0.9"/>
+              <stop offset="48%" stop-color="#f8d29d" stop-opacity="0.96"/>
+              <stop offset="72%" stop-color="#b8b4ff" stop-opacity="0.88"/>
+              <stop offset="100%" stop-color="#7c87f7" stop-opacity="0.92"/>
+            </linearGradient>
+            <linearGradient id="waveStrokeGrad" x1="10" y1="170" x2="590" y2="170" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#f4ba6a" stop-opacity="0"/>
+              <stop offset="18%" stop-color="#f4ba6a" stop-opacity="0.95"/>
+              <stop offset="50%" stop-color="#fff5df" stop-opacity="1"/>
+              <stop offset="82%" stop-color="#9ca6ff" stop-opacity="0.95"/>
+              <stop offset="100%" stop-color="#9ca6ff" stop-opacity="0"/>
+            </linearGradient>
+            <filter id="softGlow" x="-40%" y="-120%" width="180%" height="340%">
+              <feGaussianBlur stdDeviation="8" result="blur"/>
+              <feMerge>
+                <feMergeNode in="blur"/>
+                <feMergeNode in="SourceGraphic"/>
+              </feMerge>
+            </filter>
+          </defs>
+
+          <!-- Ambient ribbon halo -->
+          <path d="M135 170c0-66 95-78 165 0 70 78 165 66 165 0s-95-78-165 0c-70 78-165 66-165 0Z"
+                stroke="url(#ribbonWarm)" stroke-width="46" stroke-linecap="round" opacity="0.22" filter="url(#softGlow)"/>
+
+          <!-- Translucent glass outer body -->
+          <path d="M135 170c0-66 95-78 165 0 70 78 165 66 165 0s-95-78-165 0c-70 78-165 66-165 0Z"
+                stroke="url(#glassTubeGrad)" stroke-width="34" stroke-linecap="round"/>
+
+          <!-- Secondary intertwined glass ribbon -->
+          <path d="M152 170c0-52 78-62 148 0 70 62 148 52 148 0s-78-62-148 0c-70 62-148 52-148 0Z"
+                stroke="url(#glassTubeGrad)" stroke-width="14" stroke-linecap="round" opacity="0.72"/>
+
+          <!-- Inner shadow rim for 3D depth -->
+          <path d="M135 170c0-66 95-78 165 0 70 78 165 66 165 0s-95-78-165 0c-70 78-165 66-165 0Z"
+                stroke="rgba(128,112,136,0.28)" stroke-width="20" stroke-linecap="round"/>
+
+          <!-- Luminous filament strand -->
+          <path d="M135 170c0-66 95-78 165 0 70 78 165 66 165 0s-95-78-165 0c-70 78-165 66-165 0Z"
+                stroke="url(#ribbonWarm)" stroke-width="4.5" stroke-linecap="round" filter="url(#softGlow)"/>
+
+          <!-- Secondary fine filament strand -->
+          <path d="M152 170c0-52 78-62 148 0 70 62 148 52 148 0s-78-62-148 0c-70 62-148 52-148 0Z"
+                stroke="url(#ribbonWarm)" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+
+          <!-- Animated light pulse along infinity loop -->
+          <path class="infinity-pulse" pathLength="840"
+                d="M135 170c0-66 95-78 165 0 70 78 165 66 165 0s-95-78-165 0c-70 78-165 66-165 0Z"
+                stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="90 330" opacity="0.9"/>
+
+          <!-- Specular top edge highlights -->
+          <path d="M138 156 C 146 106 218 98 274 142"
+                stroke="rgba(255,255,255,0.88)" stroke-width="2" stroke-linecap="round"/>
+          <path d="M326 142 C 382 98 454 106 462 156"
+                stroke="rgba(255,255,255,0.78)" stroke-width="1.8" stroke-linecap="round"/>
+
+          <!-- Horizontal voice waveform weaving across the loop -->
+          <g class="wave-motion" filter="url(#softGlow)">
+            <path d="M16 170 Q 52 142 88 170 T 160 170 T 232 170 T 304 170 T 376 170 T 448 170 T 520 170 T 588 170"
+                  stroke="url(#waveStrokeGrad)" stroke-width="2.4" stroke-linecap="round"/>
+            <path d="M24 170 Q 60 198 96 170 T 168 170 T 240 170 T 312 170 T 384 170 T 456 170 T 528 170 T 588 170"
+                  stroke="url(#waveStrokeGrad)" stroke-width="1.6" stroke-linecap="round" opacity="0.72"/>
+            <path d="M12 170 Q 48 156 84 170 T 156 170 T 228 170 T 300 170 T 372 170 T 444 170 T 516 170 T 588 170"
+                  stroke="#fffaf0" stroke-width="1.2" stroke-linecap="round" opacity="0.75"/>
+          </g>
+        </svg>
+        </div>
+
+        <div class="stage-bottom-bar">
+          <div class="glass-badge telemetry-bottom">
+            <span class="glass-badge-eyebrow">11 VOICE LANGUAGES</span>
+            <span class="glass-badge-sub">23 TEXT SCRIPTS</span>
+          </div>
+
+          <div class="pipeline-bar" aria-label="Voiceover pipeline">
+            <span class="pipeline-node">Dictate · Doc AI</span>
+            <span class="pipeline-arrow" aria-hidden="true">→</span>
+            <span class="pipeline-node">105B · Open · Translate</span>
+            <span class="pipeline-arrow" aria-hidden="true">→</span>
+            <span class="pipeline-node">Bulbul · Prism · Saaras</span>
+          </div>
         </div>
       </div>
-      <p id="teamInvite" class="account-copy"></p>
-      <button id="logoutBtn" type="button" class="ghost">Sign out to return to guest workspace</button>
-    </div>
-    <p id="accountStatus" class="account-status" aria-live="polite"></p>
-  </section>
+    </section>
 
-  <div class="card">
-    <label for="script">Your script</label>
-    <textarea id="script" placeholder="Type or paste your script, e.g. नमस्ते! आज हम एक नई चीज़ सीखेंगे..."></textarea>
-    <div class="tools">
-      <div class="tool">
-        <label for="textFile">Load a .txt script</label>
-        <input id="textFile" type="file" accept=".txt,text/plain">
-      </div>
-      <div class="tool">
-        <label for="splitter">Beat splitter</label>
-        <select id="splitter" name="splitter">
-          <option value="sarvam">Sarvam splitter</option>
-          <option value="open">Open splitter</option>
-        </select>
-      </div>
-      <div class="tool">
-        <label for="wavFile">Dictate from WAV</label>
-        <input id="wavFile" type="file" accept=".wav,audio/wav">
-        <button id="dictateBtn" type="button" class="ghost">Transcribe WAV</button>
-      </div>
-      <div class="tool">
-        <label for="pdfFile">Load a PDF script</label>
-        <input id="pdfFile" type="file" accept=".pdf,application/pdf">
-        <button id="documentBtn" type="button" class="ghost">Extract PDF text</button>
-      </div>
-    </div>
-    <div class="row">
-      <div>
-        <label for="lang">Language</label>
-        <select id="lang">
-          <option value="hi-IN">Hindi (hi-IN)</option>
-          <option value="en-IN">English (en-IN)</option>
-          <option value="as-IN">Assamese (as-IN)</option>
-          <option value="bn-IN">Bengali (bn-IN)</option>
-          <option value="brx-IN">Bodo (brx-IN)</option>
-          <option value="doi-IN">Dogri (doi-IN)</option>
-          <option value="gu-IN">Gujarati (gu-IN)</option>
-          <option value="kn-IN">Kannada (kn-IN)</option>
-          <option value="ks-IN">Kashmiri (ks-IN)</option>
-          <option value="kok-IN">Konkani (kok-IN)</option>
-          <option value="mai-IN">Maithili (mai-IN)</option>
-          <option value="ml-IN">Malayalam (ml-IN)</option>
-          <option value="mni-IN">Manipuri (mni-IN)</option>
-          <option value="mr-IN">Marathi (mr-IN)</option>
-          <option value="ne-IN">Nepali (ne-IN)</option>
-          <option value="od-IN">Odia (od-IN)</option>
-          <option value="pa-IN">Punjabi (pa-IN)</option>
-          <option value="sa-IN">Sanskrit (sa-IN)</option>
-          <option value="sat-IN">Santali (sat-IN)</option>
-          <option value="sd-IN">Sindhi (sd-IN)</option>
-          <option value="ta-IN">Tamil (ta-IN)</option>
-          <option value="te-IN">Telugu (te-IN)</option>
-          <option value="ur-IN">Urdu (ur-IN)</option>
-        </select>
-      </div>
-      <div>
-        <label for="speaker">Voice (optional)</label>
-        <input id="speaker" type="text" placeholder="leave empty for the default voice">
-      </div>
-    </div>
-    <div style="margin-top:12px; display:flex; gap:10px; flex-wrap:wrap;">
-      <button id="planBtn" type="button">1. Split into beats</button>
-      <button id="renderBtn" class="ghost" type="button" disabled>2. Render voiceover</button>
-    </div>
-    <p id="voiceNotice" class="result" role="status" hidden>Text only: voice not available yet</p>
-    <p id="status" class="result" aria-live="polite"></p>
-  </div>
+    <!-- Bottom 5-card bento strip matching reference -->
+    <section class="bento-strip" aria-label="Studio workflow overview">
+      <a href="#studio-workbench" class="bento-card">
+        <div>
+          <p class="bento-eyebrow">STEP 01 //</p>
+          <h2 class="bento-title">SCRIPT TO BEATS</h2>
+          <p class="bento-meta">Sarvam 105B &amp; Token Factory</p>
+        </div>
+        <svg class="bento-spark" viewBox="0 0 64 40" aria-hidden="true" fill="none">
+          <path d="M4 32 C 16 32, 20 26, 30 22 C 38 19, 44 6, 52 14 C 56 18, 58 26, 62 28" stroke="#c06c47" stroke-width="2" stroke-linecap="round"/>
+          <path d="M4 32 C 16 32, 20 26, 30 22 C 38 19, 44 6, 52 14 C 56 18, 58 26, 62 28 L 62 38 L 4 38 Z" fill="rgba(192,108,71,0.14)"/>
+        </svg>
+      </a>
 
-  <div id="beats"></div>
+      <a href="/atlas" class="bento-card">
+        <div>
+          <p class="bento-eyebrow">STEP 02 //</p>
+          <h2 class="bento-title">EXPRESSIVE TAGS</h2>
+          <p class="bento-meta">Prism scoring &amp; Tag Atlas</p>
+        </div>
+        <svg class="bento-spark" viewBox="0 0 64 40" aria-hidden="true" fill="none">
+          <line x1="12" y1="20" x2="32" y2="20" stroke="#9d8d7d" stroke-width="1.3"/>
+          <line x1="32" y1="20" x2="50" y2="9" stroke="#9d8d7d" stroke-width="1.3"/>
+          <line x1="32" y1="20" x2="52" y2="20" stroke="#9d8d7d" stroke-width="1.3"/>
+          <line x1="32" y1="20" x2="50" y2="31" stroke="#9d8d7d" stroke-width="1.3"/>
+          <line x1="32" y1="20" x2="18" y2="9" stroke="#9d8d7d" stroke-width="1.3"/>
+          <line x1="32" y1="20" x2="18" y2="31" stroke="#9d8d7d" stroke-width="1.3"/>
+          <circle cx="32" cy="20" r="5" fill="#e7b085" stroke="#8c4f33" stroke-width="1.2"/>
+          <circle cx="12" cy="20" r="4" fill="#d9c6e8" stroke="#6d5d82" stroke-width="1.2"/>
+          <circle cx="18" cy="9" r="3.8" fill="#f3cfa8" stroke="#8c5a33" stroke-width="1.2"/>
+          <circle cx="18" cy="31" r="3.8" fill="#cbd7fb" stroke="#53619c" stroke-width="1.2"/>
+          <circle cx="50" cy="9" r="3.8" fill="#d9c6e8" stroke="#6d5d82" stroke-width="1.2"/>
+          <circle cx="52" cy="20" r="3.8" fill="#f3cfa8" stroke="#8c5a33" stroke-width="1.2"/>
+          <circle cx="50" cy="31" r="3.8" fill="#cbd7fb" stroke="#53619c" stroke-width="1.2"/>
+        </svg>
+      </a>
 
-  <dialog id="feedbackDialog" class="feedback-dialog" aria-labelledby="feedbackHeading">
+      <a href="/songs" class="bento-card">
+        <div>
+          <p class="bento-eyebrow">STEP 03 //</p>
+          <h2 class="bento-title">BULBUL SYNTHESIS</h2>
+          <p class="bento-meta">11 languages • 0-credit cache</p>
+        </div>
+        <svg class="bento-spark" viewBox="0 0 64 40" aria-hidden="true">
+          <rect x="6" y="28" width="6" height="8" rx="2" fill="#e5cbb3"/>
+          <rect x="15" y="22" width="6" height="14" rx="2" fill="#ddbaa0"/>
+          <rect x="24" y="25" width="6" height="11" rx="2" fill="#e5cbb3"/>
+          <rect x="33" y="16" width="6" height="20" rx="2" fill="#d49e7e"/>
+          <rect x="42" y="11" width="6" height="25" rx="2" fill="#c78360"/>
+          <rect x="51" y="6" width="6" height="30" rx="2" fill="#a85c3a"/>
+        </svg>
+      </a>
+
+      <a href="#studio-workbench" class="bento-card">
+        <div>
+          <p class="bento-eyebrow">STEP 04 //</p>
+          <h2 class="bento-title">SAARAS ROUND-TRIP</h2>
+          <p class="bento-meta">Word survival • Missing words • Line flagging</p>
+        </div>
+        <svg class="bento-spark" viewBox="0 0 64 40" aria-hidden="true" fill="none">
+          <path d="M6 22 H16 L22 10 L30 30 L38 14 L44 22 H58" stroke="#6269b6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="52" cy="11" r="6" fill="rgba(98,105,182,0.16)" stroke="#6269b6" stroke-width="1.3"/>
+          <path d="M49.5 11.2 L51.3 13 L55 9.2" stroke="#6269b6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </a>
+
+      <a href="#workspace-section" class="bento-card bento-card--full">
+        <div>
+          <p class="bento-eyebrow">WORKSPACE //</p>
+          <h2 class="bento-title">SESSION &amp; SYNC</h2>
+          <div class="timeline-track" aria-hidden="true">
+            <span id="bentoTimelineFill" class="timeline-fill"></span>
+          </div>
+          <p id="bentoWorkspaceStatus" class="bento-meta">Guest workspace ready</p>
+        </div>
+      </a>
+    </section>
+
+    <div class="workbench-stack">
+      <section id="workspace-section" class="card account-card" aria-labelledby="accountHeading">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow" style="margin-bottom:4px;">02 // COLLABORATION &amp; PRIVACY</p>
+            <h2 id="accountHeading" class="section-title">People &amp; workspaces</h2>
+          </div>
+          <span class="tag-chip tag-chip--accent">Sarvam Indus AI</span>
+        </div>
+        <p class="account-copy">Use the guest workspace, keep scripts private in your personal space, or collaborate in a team workspace with teammates.</p>
+
+        <form id="authForm" action="/api/auth/login" method="post" autocomplete="on">
+          <div class="row">
+            <div>
+              <label for="authEmail">Email</label>
+              <span id="authEmailHint" class="field-hint">Format: you@example.com</span>
+              <input id="authEmail" name="email" type="email" autocomplete="username" spellcheck="false" enterkeyhint="next" aria-describedby="authEmailHint" data-error="authEmailError" required>
+              <div id="authEmailError" class="error-msg">
+                <span aria-hidden="true">!</span> Enter a valid email address like you@example.com.
+              </div>
+            </div>
+            <div>
+              <label for="authPassword">Password</label>
+              <span id="authPasswordHint" class="field-hint">At least 10 characters</span>
+              <div class="password-row">
+                <input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="10" enterkeyhint="done" aria-describedby="authPasswordHint" data-error="authPasswordError" required>
+                <button id="togglePassword" type="button" class="ghost password-toggle" aria-controls="authPassword" aria-pressed="false">Show</button>
+              </div>
+              <div id="authPasswordError" class="error-msg">
+                <span aria-hidden="true">!</span> Password must be at least 10 characters long.
+              </div>
+            </div>
+          </div>
+          <div class="clip-actions">
+            <button id="loginBtn" type="submit" name="authAction" value="login" class="ghost">Sign in</button>
+            <button id="registerBtn" type="submit" name="authAction" value="register">Create personal account</button>
+          </div>
+        </form>
+
+        <div id="signedInPanel" hidden>
+          <p id="signedInAs" class="account-copy"></p>
+          <label for="workspaceSelect">Active workspace</label>
+          <select id="workspaceSelect"></select>
+          <div class="tools">
+            <div class="tool">
+              <label for="teamName">Create a team workspace</label>
+              <input id="teamName" type="text" maxlength="80" placeholder="Team name">
+              <button id="createTeamBtn" type="button" class="ghost">Create team</button>
+            </div>
+            <div class="tool">
+              <label for="inviteCode">Join a team</label>
+              <input id="inviteCode" type="text" autocomplete="off" placeholder="Paste an invite code">
+              <button id="joinTeamBtn" type="button" class="ghost">Join team</button>
+            </div>
+          </div>
+          <p id="teamInvite" class="account-copy" style="margin-top:12px;"></p>
+          <button id="logoutBtn" type="button" class="ghost">Sign out to return to guest workspace</button>
+        </div>
+        <p id="accountStatus" class="account-status" aria-live="polite"></p>
+      </section>
+
+      <section id="studio-workbench" class="card" aria-labelledby="workbenchHeading">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow" style="margin-bottom:4px;">03 // VOICEOVER WORKBENCH</p>
+            <h2 id="workbenchHeading" class="section-title">Compose, translate, split &amp; render</h2>
+          </div>
+          <span class="tag-chip">23 Text Languages · 11 Voice Languages</span>
+        </div>
+
+        <div class="model-stack-bar" aria-label="Sarvam models active in this studio">
+          <span class="model-stack-label">Active stack:</span>
+          <span class="tag-chip tag-chip--accent" id="chip105b">Sarvam 105B</span>
+          <span class="tag-chip" id="chipOpen">Token Factory</span>
+          <span class="tag-chip tag-chip--accent" id="chipBulbul">Bulbul (Latest TTS)</span>
+          <span class="tag-chip" id="chipSaaras">Saaras</span>
+          <span class="tag-chip" id="chipDictate">Dictate</span>
+          <span class="tag-chip" id="chipTranslate">Sarvam Translate</span>
+          <span class="tag-chip" id="chipDoc">Document AI</span>
+          <span class="tag-chip" id="chipPrism">Sarvam Prism</span>
+        </div>
+
+        <label for="script">Your script</label>
+        <span id="scriptHint" class="field-hint">Type or paste your script, upload a .txt file, transcribe WAV with Dictate, or parse a PDF/photo with Document AI.</span>
+        <textarea id="script" aria-describedby="scriptHint" placeholder="Type or paste your script, e.g. नमस्ते! आज हम एक नई चीज़ सीखेंगे..."></textarea>
+
+        <div class="tools">
+          <div class="tool">
+            <label for="textFile">Load a .txt script</label>
+            <input id="textFile" type="file" accept=".txt,text/plain">
+          </div>
+          <div class="tool">
+            <label for="splitter">Beat splitter</label>
+            <select id="splitter" name="splitter">
+              <option value="sarvam">Sarvam 105B</option>
+              <option value="open">Token Factory (open weight)</option>
+            </select>
+          </div>
+          <div class="tool">
+            <label for="wavFile">Dictate (WAV voice note)</label>
+            <input id="wavFile" type="file" accept=".wav,audio/wav">
+            <button id="dictateBtn" type="button" class="ghost">Transcribe with Dictate</button>
+          </div>
+          <div class="tool">
+            <label for="pdfFile">Document AI (PDF or photo)</label>
+            <input id="pdfFile" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
+            <button id="documentBtn" type="button" class="ghost">Extract with Document AI</button>
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label for="sourceLang">Translate from (Sarvam Translate)</label>
+            <select id="sourceLang">
+              <option value="en-IN" selected>English (en-IN)</option>
+              <option value="hi-IN">Hindi (hi-IN)</option>
+              <option value="as-IN">Assamese (as-IN)</option>
+              <option value="bn-IN">Bengali (bn-IN)</option>
+              <option value="brx-IN">Bodo (brx-IN)</option>
+              <option value="doi-IN">Dogri (doi-IN)</option>
+              <option value="gu-IN">Gujarati (gu-IN)</option>
+              <option value="kn-IN">Kannada (kn-IN)</option>
+              <option value="ks-IN">Kashmiri (ks-IN)</option>
+              <option value="kok-IN">Konkani (kok-IN)</option>
+              <option value="mai-IN">Maithili (mai-IN)</option>
+              <option value="ml-IN">Malayalam (ml-IN)</option>
+              <option value="mni-IN">Manipuri (mni-IN)</option>
+              <option value="mr-IN">Marathi (mr-IN)</option>
+              <option value="ne-IN">Nepali (ne-IN)</option>
+              <option value="od-IN">Odia (od-IN)</option>
+              <option value="pa-IN">Punjabi (pa-IN)</option>
+              <option value="sa-IN">Sanskrit (sa-IN)</option>
+              <option value="sat-IN">Santali (sat-IN)</option>
+              <option value="sd-IN">Sindhi (sd-IN)</option>
+              <option value="ta-IN">Tamil (ta-IN)</option>
+              <option value="te-IN">Telugu (te-IN)</option>
+              <option value="ur-IN">Urdu (ur-IN)</option>
+            </select>
+          </div>
+          <div>
+            <label for="lang">Target / voiceover language</label>
+            <select id="lang">
+              <option value="hi-IN">Hindi (hi-IN)</option>
+              <option value="en-IN">English (en-IN)</option>
+              <option value="as-IN">Assamese (as-IN)</option>
+              <option value="bn-IN">Bengali (bn-IN)</option>
+              <option value="brx-IN">Bodo (brx-IN)</option>
+              <option value="doi-IN">Dogri (doi-IN)</option>
+              <option value="gu-IN">Gujarati (gu-IN)</option>
+              <option value="kn-IN">Kannada (kn-IN)</option>
+              <option value="ks-IN">Kashmiri (ks-IN)</option>
+              <option value="kok-IN">Konkani (kok-IN)</option>
+              <option value="mai-IN">Maithili (mai-IN)</option>
+              <option value="ml-IN">Malayalam (ml-IN)</option>
+              <option value="mni-IN">Manipuri (mni-IN)</option>
+              <option value="mr-IN">Marathi (mr-IN)</option>
+              <option value="ne-IN">Nepali (ne-IN)</option>
+              <option value="od-IN">Odia (od-IN)</option>
+              <option value="pa-IN">Punjabi (pa-IN)</option>
+              <option value="sa-IN">Sanskrit (sa-IN)</option>
+              <option value="sat-IN">Santali (sat-IN)</option>
+              <option value="sd-IN">Sindhi (sd-IN)</option>
+              <option value="ta-IN">Tamil (ta-IN)</option>
+              <option value="te-IN">Telugu (te-IN)</option>
+              <option value="ur-IN">Urdu (ur-IN)</option>
+            </select>
+          </div>
+          <div>
+            <label for="speaker">Bulbul voice (optional)</label>
+            <input id="speaker" type="text" placeholder="leave empty for the default voice">
+          </div>
+        </div>
+
+        <div class="clip-actions" style="margin-top:18px;">
+          <button id="translateScriptBtn" class="ghost" type="button">Translate script</button>
+          <button id="planBtn" type="button">1. Split into beats <span class="btn-index">[01]</span></button>
+          <button id="renderBtn" class="ghost" type="button" disabled>2. Render with Bulbul <span class="btn-index">[02]</span></button>
+        </div>
+        <p id="voiceNotice" class="result err" role="status" hidden>Text only: voice not available yet</p>
+        <p id="status" class="result" aria-live="polite"></p>
+      </section>
+
+      <div id="beats" class="beats-grid"></div>
+    </div>
+  </main>
+
+  <dialog id="feedbackDialog" class="feedback-dialog" closedby="any" aria-labelledby="feedbackHeading">
     <div class="dialog-heading">
-      <h2 id="feedbackHeading">Share feedback</h2>
+      <h1 id="feedbackHeading">Share feedback</h1>
       <button id="closeFeedback" class="ghost close" type="button" aria-label="Close feedback form">×</button>
     </div>
     <p class="feedback-copy">Tell us what worked or what we should improve. Your message is saved for the project team and is not shown in a public report.</p>
@@ -208,54 +476,79 @@
         <option value="suggestion">Idea or suggestion</option>
       </select>
       <label for="feedbackMessage">Your feedback <span aria-hidden="true">*</span></label>
-      <textarea id="feedbackMessage" name="message" minlength="5" maxlength="2000" aria-describedby="feedbackHelp" required autofocus></textarea>
-      <p id="feedbackHelp" class="feedback-help">Please do not include passwords, API keys, or other private information.</p>
-      <button type="submit">Send feedback</button>
+      <span id="feedbackHelp" class="field-hint">Please do not include passwords, API keys, or other private information.</span>
+      <textarea id="feedbackMessage" name="message" minlength="5" maxlength="2000" aria-describedby="feedbackHelp" data-error="feedbackError" required autofocus></textarea>
+      <div id="feedbackError" class="error-msg">
+        <span aria-hidden="true">!</span> Enter at least 5 characters of feedback.
+      </div>
+      <div class="clip-actions" style="margin-top:16px;">
+        <button type="submit">Send feedback</button>
+      </div>
       <p id="feedbackStatus" class="feedback-status" role="status" aria-live="polite"></p>
     </form>
   </dialog>
 
-  <footer>
+  <footer class="site-footer">
     <span>Built for the Sarvam Year-End Hackathon · Beta Testers track</span>
-    <span><a id="openFeedback" href="#feedback">Share feedback</a> · <a href="/atlas">Tag Atlas</a> · <a href="/songs">Song mode</a></span>
-
+    <span><a id="openFeedback" href="#feedbackDialog">Share feedback</a> · <a href="/atlas">Tag Atlas</a> · <a href="/songs">Song mode</a></span>
   </footer>
-</main>
+</div>
 
+<script src="/static/ui.js"></script>
 <script>
 let maxChars = 500;
+let availableTags = [];
+let healthLoaded = false;
 const VOICE_LANGUAGES = new Set(["bn-IN","gu-IN","hi-IN","kn-IN","ml-IN","mr-IN","od-IN","pa-IN","ta-IN","te-IN","en-IN"]);
 const ISSUES = ["tag ignored","tag leaked into speech","wrong number / currency","wrong stress","cut off / clipped","wrong pronunciation","other"];
 let beats = [];
 let clips = [];
+let currentWorkspaceId = null;
+let planEpoch = 0;
+let renderEpoch = 0;
+let isRendering = false;
 
 const $ = (id) => document.getElementById(id);
+const { escapeHtml, safeMediaUrl, requestError } = window.StudioUI;
 const statusEl = $("status");
 const accountStatus = $("accountStatus");
 
-function say(msg, ok) { statusEl.textContent = msg || ""; statusEl.className = ok ? "ok" : "err"; }
+function say(msg, ok) {
+  statusEl.textContent = msg || "";
+  statusEl.className = "result " + (msg ? (ok ? "ok" : "err") : "");
+}
 
 function updateVoiceAvailability() {
   const unavailable = !VOICE_LANGUAGES.has($("lang").value);
   $("voiceNotice").hidden = !unavailable;
-  $("renderBtn").disabled = unavailable || !beats.length;
+  $("renderBtn").disabled = isRendering || unavailable || !beats.length;
+}
+
+function clearPreparedBeats() {
+  beats = [];
+  clips = [];
+  planEpoch++;
+  renderEpoch++;
+  $("beats").replaceChildren();
+  updateVoiceAvailability();
 }
 
 $("lang").addEventListener("change", updateVoiceAvailability);
+$("script").addEventListener("input", () => {
+  if (beats.length || clips.length) {
+    clearPreparedBeats();
+    say("Script updated. Split into beats again before rendering.", true);
+  }
+});
 
 async function post(url, body) {
   const r = await fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw requestError(r.status, data.detail || ("HTTP " + r.status));
+  const data = (await r.json().catch(() => null)) || {};
+  if (r.status === 401) {
+    loadAccount({preserveScript: true}).catch(() => {});
+  }
+  if (!r.ok) throw requestError(r.status, data.detail);
   return data;
-}
-
-function requestError(status, detail) {
-  const message = String(detail || "");
-  if (status === 402 || /Sarvam returned HTTP 402\b/.test(message)) return new Error("No credits are available for this request (402).");
-  if (/Sarvam returned HTTP 403\b/.test(message)) return new Error("The API key was rejected (403). Check your key and try again.");
-  if (status === 403) return new Error(message || "Access denied (403).");
-  return new Error(message || ("Request failed (HTTP " + status + ")."));
 }
 
 async function upload(url, file, fields) {
@@ -263,12 +556,16 @@ async function upload(url, file, fields) {
   body.append("file", file);
   Object.entries(fields || {}).forEach(([key, value]) => body.append(key, value));
   const r = await fetch(url, {method:"POST", body});
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw requestError(r.status, data.detail || ("HTTP " + r.status));
+  const data = (await r.json().catch(() => null)) || {};
+  if (r.status === 401) {
+    loadAccount({preserveScript: true}).catch(() => {});
+  }
+  if (!r.ok) throw requestError(r.status, data.detail);
   return data;
 }
 
 function setScript(text, message) {
+  clearPreparedBeats();
   $("script").value = text || "";
   say(message, true);
   $("script").focus();
@@ -276,7 +573,9 @@ function setScript(text, message) {
 
 function showResult(element, message, ok) {
   element.textContent = message;
-  element.className = "result " + (ok ? "ok" : "err");
+  element.classList.add("result");
+  element.classList.toggle("ok", Boolean(ok));
+  element.classList.toggle("err", !ok);
 }
 
 function accountMessage(message, ok) {
@@ -284,11 +583,24 @@ function accountMessage(message, ok) {
   accountStatus.className = "account-status " + (ok ? "ok" : "err");
 }
 
-async function loadAccount() {
-  const data = await (await fetch("/api/auth/me")).json();
+async function loadAccount({ preserveScript = false } = {}) {
+  const response = await fetch("/api/auth/me");
+  const data = (await response.json().catch(() => null)) || {};
+  if (!response.ok) throw requestError(response.status, data.detail);
+  const nextWorkspaceId = (data.workspace && data.workspace.id) || "guest";
+  if (currentWorkspaceId !== null && nextWorkspaceId !== currentWorkspaceId) {
+    clearPreparedBeats();
+    say("");
+    if (nextWorkspaceId === "guest" && !preserveScript) $("script").value = "";
+  }
+  currentWorkspaceId = nextWorkspaceId;
   $("authForm").hidden = data.authenticated;
   $("signedInPanel").hidden = !data.authenticated;
+  const bentoStatus = $("bentoWorkspaceStatus");
+  const bentoFill = $("bentoTimelineFill");
   if (!data.authenticated) {
+    if (bentoStatus) bentoStatus.textContent = "Guest workspace ready";
+    if (bentoFill) bentoFill.style.inlineSize = "55%";
     accountMessage("Guest mode is ready. Sign in to create private or shared workspaces.", true);
     return;
   }
@@ -307,19 +619,26 @@ async function loadAccount() {
     : "";
   const reportCommand = `Workspace ID: ${data.workspace.id} · Local report: python report.py --workspace-id ${data.workspace.id}`;
   $("teamInvite").textContent = [code, reportCommand].filter(Boolean).join(" · ");
+  if (bentoStatus) bentoStatus.textContent = "Active: " + data.workspace.name;
+  if (bentoFill) bentoFill.style.inlineSize = "100%";
   accountMessage("Active workspace: " + data.workspace.name, true);
 }
 
-async function accountAction(button, loadingText, action) {
-  button.disabled = true;
+async function accountAction(buttons, loadingText, action, options = {}) {
+  const list = Array.isArray(buttons) ? buttons : [buttons];
+  list.forEach((b) => { if (b) b.disabled = true; });
   accountMessage(loadingText, true);
   try {
     await action();
-    await loadAccount();
+    await loadAccount(options);
   } catch (e) {
+    if (options.onError) options.onError(e);
+    if (e && (e.status === 401 || /\(401\)|expired|sign in/i.test(String(e.message || "")))) {
+      loadAccount({preserveScript: true}).catch(() => {});
+    }
     accountMessage(e.message, false);
   } finally {
-    button.disabled = false;
+    list.forEach((b) => { if (b) b.disabled = false; });
   }
 }
 
@@ -330,27 +649,66 @@ function drawBeats() {
     const d = document.createElement("div");
     d.className = "beat";
     d.innerHTML = `
-      <div class="meta"><span>Beat ${i+1}</span><span class="count"></span></div>
+      <div class="meta"><span>Beat ${i + 1}</span><span class="count"></span></div>
       <textarea data-i="${i}" rows="2"></textarea>
-      <button class="ghost prismBtn" type="button" style="margin-top:8px">Suggest a tag</button>
+      <div class="clip-actions">
+        <button class="ghost prismBtn" type="button">Suggest tag with Sarvam Prism</button>
+        <button class="ghost applyTagBtn" type="button" hidden></button>
+      </div>
       <div class="prismResult result" aria-live="polite"></div>`;
     const ta = d.querySelector("textarea");
     ta.value = b;
     const count = d.querySelector(".count");
-    const upd = () => { count.textContent = ta.value.length + " / " + maxChars; count.className = "count" + (ta.value.length > maxChars ? " over" : ""); };
-    ta.addEventListener("input", () => { beats[i] = ta.value; upd(); });
-    d.querySelector(".prismBtn").onclick = async () => {
-      const result = d.querySelector(".prismResult");
-      if (!ta.value.trim()) { showResult(result, "Add text to this beat first.", false); return; }
+    const prismBtn = d.querySelector(".prismBtn");
+    const applyBtn = d.querySelector(".applyTagBtn");
+    const result = d.querySelector(".prismResult");
+    const upd = () => {
+      count.textContent = ta.value.length + " / " + maxChars;
+      count.className = "count" + (ta.value.length > maxChars ? " over" : "");
+    };
+    ta.addEventListener("input", () => {
+      beats[i] = ta.value;
+      upd();
+      applyBtn.hidden = true;
+      result.textContent = "";
+      result.classList.remove("ok", "err");
+    });
+    prismBtn.onclick = async () => {
+      const sentText = ta.value.trim();
+      if (!sentText) { showResult(result, "Add text to this beat first.", false); return; }
+      if (healthLoaded && !availableTags.length) {
+        showResult(result, "No expressive tags configured (set SARVAM_TAGS in .env).", false);
+        return;
+      }
+      prismBtn.disabled = true;
+      applyBtn.hidden = true;
       showResult(result, "Asking Prism…", true);
       try {
-        const data = await post("/api/prism", {text: ta.value.trim()});
-        showResult(result, "Suggested tag: " + (data.tag || "none") + " · confidence: " + Math.round((Number(data.confidence) || 0) * 100) + "%", true);
-      } catch (e) { showResult(result, e.message, false); }
+        const data = await post("/api/prism", {text: sentText});
+        if (ta.value.trim() !== sentText) return;
+        const tag = data.tag || "none";
+        const conf = Number.isFinite(Number(data.confidence)) ? Math.round(Number(data.confidence) * 100) : 0;
+        showResult(result, "Suggested tag: " + tag + " · confidence: " + conf + "%", true);
+        if (tag && tag !== "none") {
+          applyBtn.textContent = "Apply " + tag;
+          applyBtn.hidden = false;
+          applyBtn.onclick = () => {
+            if (!ta.value.trimStart().startsWith(tag)) {
+              ta.value = tag + " " + ta.value.trimStart();
+              beats[i] = ta.value;
+              upd();
+            }
+            applyBtn.hidden = true;
+          };
+        }
+      } catch (e) {
+        if (ta.value.trim() === sentText) showResult(result, e.message, false);
+      } finally {
+        prismBtn.disabled = false;
+      }
     };
     upd();
     box.appendChild(d);
-    
   });
 }
 
@@ -358,24 +716,25 @@ function drawClips() {
   const box = $("beats");
   box.replaceChildren();
   clips.forEach((c, i) => {
+    const mediaUrl = safeMediaUrl(c.audio_file);
     const d = document.createElement("div");
     d.className = "beat";
     d.innerHTML = `
-      <div class="meta"><span>Beat ${i+1} · ${c.language_code}${c.from_cache ? " · cached" : ""}</span><span>${c.chars} chars</span></div>
-      <div class="text" style="margin-top:4px">${escapeHtml(c.text)}</div>
-      <audio controls src="${c.audio_file}"></audio>
+      <div class="meta"><span>Beat ${i + 1} · ${escapeHtml(c.language_code)}${c.from_cache ? " · cached" : ""}</span><span>${Number(c.chars) || 0} chars</span></div>
+      <div class="text" style="margin-top:6px">${escapeHtml(c.text)}</div>
+      <audio controls src="${mediaUrl}"></audio>
       <div class="clip-actions">
-        <a href="${escapeHtml(c.audio_file)}" download>Download audio</a>
+        <a href="${mediaUrl}" download>Download audio</a>
         <button class="ghost roundtripBtn" type="button">Check with Saaras</button>
         <button class="ghost flagBtn" type="button">Flag this line</button>
       </div>
       <div class="roundtripResult result" aria-live="polite"></div>
       <div class="flagbox">
         <label>What went wrong?</label>
-        <select class="issue">${ISSUES.map(x => `<option>${x}</option>`).join("")}</select>
+        <select class="issue">${ISSUES.map(x => `<option>${escapeHtml(x)}</option>`).join("")}</select>
         <label>What did you hear? (one line)</label>
-        <input class="note" type="text" placeholder="e.g. the [LAUGH] tag was read out as a word">
-        <div class="row"><button class="saveFlag" type="button">Save flag</button><span class="flagMsg ok"></span></div>
+        <input class="note" type="text" maxlength="2000" placeholder="e.g. the [LAUGH] tag was read out as a word">
+        <div class="row"><button class="saveFlag" type="button">Save flag</button><span class="flagMsg"></span></div>
       </div>`;
     const fb = d.querySelector(".flagbox");
     d.querySelector(".flagBtn").onclick = () => fb.classList.toggle("open");
@@ -388,64 +747,142 @@ function drawClips() {
         const data = await post("/api/roundtrip", {clip_id: c.id});
         const missing = data.missing && data.missing.length ? "\nMissing: " + data.missing.join(", ") : "";
         showResult(result, "Match: " + Math.round(Number(data.match || 0) * 100) + "%\nHeard: " + (data.transcript || "(no transcript)") + missing, true);
-      } catch (e) { showResult(result, e.message, false); }
-      button.disabled = false;
+      } catch (e) {
+        showResult(result, e.message, false);
+      } finally {
+        button.disabled = false;
+      }
     };
-    d.querySelector(".saveFlag").onclick = async () => {
+    const saveBtn = d.querySelector(".saveFlag");
+    saveBtn.onclick = async () => {
+      const msg = d.querySelector(".flagMsg");
+      saveBtn.disabled = true;
       try {
         await post("/api/flag", {clip_id: c.id, issue: d.querySelector(".issue").value, note: d.querySelector(".note").value});
-        d.querySelector(".flagMsg").textContent = "Thanks — your feedback was saved for the project team.";
-      } catch (e) { d.querySelector(".flagMsg").textContent = e.message; d.querySelector(".flagMsg").className = "flagMsg err"; }
+        msg.textContent = "Thanks — your feedback was saved for the project team.";
+        msg.className = "flagMsg ok";
+      } catch (e) {
+        msg.textContent = e.message;
+        msg.className = "flagMsg err";
+      } finally {
+        saveBtn.disabled = false;
+      }
     };
     box.appendChild(d);
   });
 }
 
-function escapeHtml(s) { return s.replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch])); }
+$("translateScriptBtn").onclick = async () => {
+  const script = $("script").value.trim();
+  if (!script) {
+    say("Write or load a script first.");
+    $("script").focus();
+    return;
+  }
+  if ($("sourceLang").value === $("lang").value) {
+    say("Choose a different source and target language to translate.");
+    return;
+  }
+  $("translateScriptBtn").disabled = true;
+  say("Translating script with Sarvam Translate…", true);
+  try {
+    const data = await post("/api/translate", {
+      text: script,
+      source_language_code: $("sourceLang").value,
+      target_language_code: $("lang").value
+    });
+    if (!data.text || !String(data.text).trim()) {
+      throw new Error("Sarvam Translate returned an empty translation.");
+    }
+    setScript(data.text, "Translated with Sarvam Translate. Review the script, then split into beats.");
+  } catch (e) {
+    say(e.message);
+  } finally {
+    $("translateScriptBtn").disabled = false;
+  }
+};
 
 $("planBtn").onclick = async () => {
   const script = $("script").value.trim();
   if (!script) { say("Write a script first."); return; }
+  const epoch = ++planEpoch;
+  const ws = currentWorkspaceId;
+  $("planBtn").disabled = true;
   say("Splitting the script into beats…", true);
   try {
     const data = await post("/api/plan", {script, language_code: $("lang").value, splitter: $("splitter").value});
+    if (epoch !== planEpoch || ws !== currentWorkspaceId) return;
     beats = data.beats.map(b => b.text);
     clips = [];
     drawBeats();
     updateVoiceAvailability();
     say("Got " + beats.length + " beat(s). Edit them if you like, then render.", true);
-  } catch (e) { say(e.message); }
+  } catch (e) {
+    if (epoch === planEpoch && ws === currentWorkspaceId) say(e.message);
+  } finally {
+    $("planBtn").disabled = false;
+  }
 };
 
 $("renderBtn").onclick = async () => {
-  if (!beats.length) return;
+  if (!beats.length || isRendering) return;
+  if (beats.some(b => !b.trim())) { say("A beat is empty. Edit it or re-split the script."); return; }
   if (beats.some(b => b.length > maxChars)) { say("A beat is over " + maxChars + " characters. Shorten it."); return; }
-  $("renderBtn").disabled = true;
+  const epoch = ++renderEpoch;
+  const ws = currentWorkspaceId;
+  isRendering = true;
+  updateVoiceAvailability();
   say("Rendering " + beats.length + " beat(s) with the beta voice…", true);
   try {
     const data = await post("/api/render", {beats: beats.map(t => ({text: t})), language_code: $("lang").value, speaker: $("speaker").value});
+    if (epoch !== renderEpoch || ws !== currentWorkspaceId) return;
     clips = data.clips;
     drawClips();
     say("Done. Listen, and flag any line that sounds wrong.", true);
-  } catch (e) { say(e.message); }
-  updateVoiceAvailability();
+  } catch (e) {
+    if (epoch === renderEpoch && ws === currentWorkspaceId) say(e.message);
+  } finally {
+    isRendering = false;
+    updateVoiceAvailability();
+  }
 };
 
 updateVoiceAvailability();
 
 (async () => {
   try {
-    const h = await (await fetch("/api/health")).json();
-    maxChars = h.max_chars;
+    const response = await fetch("/api/health");
+    if (!response.ok) return;
+    const h = await response.json();
+    if (typeof h.max_chars === "number" && h.max_chars > 0) maxChars = h.max_chars;
+    availableTags = Array.isArray(h.tags) ? h.tags : [];
+    healthLoaded = true;
+    $("heroCharLimit").textContent = String(maxChars);
+    $("stageCharLimit").textContent = maxChars + " chars";
+    if (h.tts_model) {
+      $("stageTtsModel").textContent = String(h.tts_model).toUpperCase();
+      $("chipBulbul").textContent = "Bulbul (" + h.tts_model + ")";
+    }
+    if (h.llm_model) $("chip105b").textContent = "Sarvam 105B (" + h.llm_model + ")";
+    if (h.open_model) $("chipOpen").textContent = "Token Factory (" + h.open_model + ")";
+    if (h.stt_model) {
+      $("chipSaaras").textContent = "Saaras (" + h.stt_model + ")";
+      $("chipDictate").textContent = "Dictate (" + h.stt_model + ")";
+    }
+    if (h.translate_model) $("chipTranslate").textContent = "Sarvam Translate (" + h.translate_model + ")";
+    if (h.doc_model) $("chipDoc").textContent = "Document AI (" + h.doc_model + ")";
+    if (h.prism_model) $("chipPrism").textContent = "Sarvam Prism (" + h.prism_model + ")";
     if (!h.has_key) say("SARVAM_API_KEY is not set. Copy .env.example to .env and add your key.", false);
   } catch (e) {}
 })();
 
 $("textFile").onchange = async (event) => {
-  const file = event.target.files[0];
+  const input = event.target;
+  const file = input.files[0];
   if (!file) return;
   try { setScript(await file.text(), "Text file loaded. Review it, then split into beats."); }
   catch (e) { say("Could not read the text file."); }
+  finally { input.value = ""; }
 };
 
 $("dictateBtn").onclick = async () => {
@@ -455,40 +892,64 @@ $("dictateBtn").onclick = async () => {
   say("Transcribing the WAV file…", true);
   try {
     const data = await upload("/api/dictate", file, {language_code: $("lang").value});
+    const text = (data.text || data.transcript || "").trim();
+    if (!text) {
+      say("No speech was detected in the WAV file.", false);
+      return;
+    }
     setScript(data.text || data.transcript, "WAV transcription loaded into the script box.");
-  } catch (e) { say(e.message); }
-  $("dictateBtn").disabled = false;
+  } catch (e) {
+    say(e.message);
+  } finally {
+    $("dictateBtn").disabled = false;
+  }
 };
 
 $("documentBtn").onclick = async () => {
   const file = $("pdfFile").files[0];
-  if (!file) { say("Choose a PDF file first."); return; }
+  if (!file) { say("Choose a PDF or image file first."); return; }
   $("documentBtn").disabled = true;
-  say("Extracting text from the PDF…", true);
+  say("Extracting text with Document AI…", true);
   try {
     const data = await upload("/api/document", file, {language: $("lang").value});
-    setScript(data.text, "PDF text loaded into the script box.");
-  } catch (e) { say(e.message); }
-  $("documentBtn").disabled = false;
+    if (!data.text || !String(data.text).trim()) {
+      say("Document AI returned no readable text.", false);
+      return;
+    }
+    setScript(data.text, "Document AI text loaded into the script box.");
+  } catch (e) {
+    say(e.message);
+  } finally {
+    $("documentBtn").disabled = false;
+  }
 };
+
+$("togglePassword").addEventListener("click", () => {
+  const input = $("authPassword");
+  const visible = input.type === "text";
+  input.type = visible ? "password" : "text";
+  $("togglePassword").textContent = visible ? "Show" : "Hide";
+  $("togglePassword").setAttribute("aria-pressed", String(!visible));
+});
 
 $("authForm").addEventListener("submit", (event) => {
   event.preventDefault();
   const button = event.submitter || $("loginBtn");
   const registering = button === $("registerBtn");
   $("authPassword").autocomplete = registering ? "new-password" : "current-password";
-  accountAction(button, registering ? "Creating your account…" : "Signing in…", async () => {
+  accountAction([$("loginBtn"), $("registerBtn")], registering ? "Creating your account…" : "Signing in…", async () => {
     await post(registering ? "/api/auth/register" : "/api/auth/login", {
       email: $("authEmail").value,
       password: $("authPassword").value
     });
     $("authPassword").value = "";
+    $("authPassword").classList.remove("user-valid-fallback", "user-invalid-fallback");
   });
 });
 
 $("logoutBtn").onclick = () => accountAction($("logoutBtn"), "Signing out…", async () => {
   await post("/api/auth/logout", {});
-});
+}, {preserveScript: false});
 
 $("createTeamBtn").onclick = () => accountAction($("createTeamBtn"), "Creating team workspace…", async () => {
   const name = $("teamName").value.trim();
@@ -504,24 +965,45 @@ $("joinTeamBtn").onclick = () => accountAction($("joinTeamBtn"), "Joining team�
   $("inviteCode").value = "";
 });
 
-$("workspaceSelect").onchange = () => accountAction($("workspaceSelect"), "Switching workspace…", async () => {
-  await post("/api/workspaces/activate", {workspace_id: $("workspaceSelect").value});
-});
+$("workspaceSelect").onchange = () => {
+  const targetId = $("workspaceSelect").value;
+  accountAction($("workspaceSelect"), "Switching workspace…", async () => {
+    await post("/api/workspaces/activate", {workspace_id: targetId});
+  }, {
+    onError: () => {
+      if (currentWorkspaceId) $("workspaceSelect").value = currentWorkspaceId;
+    }
+  });
+};
 
 loadAccount().catch((e) => accountMessage("Could not load workspace details: " + e.message, false));
 
-const motionToggle = $("motionToggle");
-motionToggle.addEventListener("click", () => {
-  const paused = document.body.classList.toggle("motion-paused");
-  motionToggle.textContent = paused ? "Resume background" : "Pause background";
+const feedbackDialog = $("feedbackDialog");
+function openFeedbackModal(event) {
+  if (event) event.preventDefault();
+  $("feedbackStatus").textContent = "";
+  $("feedbackStatus").className = "feedback-status";
+  feedbackDialog.showModal();
+}
+
+$("openFeedback").addEventListener("click", openFeedbackModal);
+$("navFeedback").addEventListener("click", openFeedbackModal);
+$("closeFeedback").addEventListener("click", () => feedbackDialog.close());
+if (window.location.hash === "#feedbackDialog" || window.location.hash === "#feedback") {
+  history.replaceState(null, "", "/");
+  openFeedbackModal();
+}
+
+["heroStartBtn", "headerStartBtn"].forEach((id) => {
+  const el = $(id);
+  if (el) el.addEventListener("click", () => {
+    setTimeout(() => $("script").focus({preventScroll: true}), 50);
+  });
 });
 
-$("openFeedback").addEventListener("click", (event) => {
-  event.preventDefault();
-  $("feedbackDialog").showModal();
+feedbackDialog.addEventListener("close", () => {
+  feedbackDialog.returnValue = "";
 });
-
-$("closeFeedback").addEventListener("click", () => $("feedbackDialog").close());
 
 $("feedbackForm").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -533,10 +1015,20 @@ $("feedbackForm").addEventListener("submit", async (event) => {
   status.className = "feedback-status";
   try {
     const response = await fetch(form.action, {method: form.method, body: new FormData(form)});
-    const message = await response.text();
-    if (!response.ok) throw new Error(message || ("Request failed (HTTP " + response.status + ")."));
+    const raw = await response.text();
+    if (response.status === 401) {
+      loadAccount({preserveScript: true}).catch(() => {});
+    }
+    if (!response.ok) {
+      let detail = raw;
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.detail !== undefined) detail = parsed.detail;
+      } catch (_) {}
+      throw requestError(response.status, detail || ("Request failed (HTTP " + response.status + ")."));
+    }
     form.reset();
-    status.textContent = message;
+    status.textContent = raw;
     status.className = "feedback-status ok";
   } catch (e) {
     status.textContent = e.message || "Could not send feedback. Please try again.";

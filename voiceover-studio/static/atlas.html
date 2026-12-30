@@ -3,123 +3,214 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tag Atlas — Sarvam Indus AI</title>
-<style>
-  :root { --ink:#151b2d; --muted:#667085; --line:#e4e7ec; --bg:#f7f8fc; --accent:#5b4bff; --soft:#eeecff; --shadow:0 18px 45px rgba(27,33,67,.08); }
-  * { box-sizing:border-box; }
-  body { position:relative; isolation:isolate; min-height:100vh; margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  body::before, body::after { content:""; position:fixed; z-index:-1; inset:-28vmax; pointer-events:none; filter:blur(70px); transform:translate3d(0,0,0); }
-  body::before { opacity:.62; background:radial-gradient(ellipse at 32% 38%, rgba(113,96,255,.34), transparent 38%), radial-gradient(ellipse at 73% 65%, rgba(64,196,190,.25), transparent 36%); }
-  body::after { opacity:.42; background:radial-gradient(ellipse at 70% 28%, rgba(255,152,119,.24), transparent 36%), radial-gradient(ellipse at 32% 78%, rgba(142,110,255,.28), transparent 38%); }
-  @keyframes fluid-drift { from { transform:translate3d(-2%, -1%, 0) scale(1); } to { transform:translate3d(2%, 1.5%, 0) scale(1.05); } }
-  @media (prefers-reduced-motion:no-preference) {
-    body::before { animation:fluid-drift 32s ease-in-out infinite alternate; }
-    body::after { animation:fluid-drift 43s ease-in-out -12s infinite alternate-reverse; }
-  }
-  body.motion-paused::before, body.motion-paused::after { animation-play-state:paused; }
-  @media (prefers-reduced-motion:reduce) { .motion-toggle { display:none; } }
-  main { position:relative; max-width: 920px; margin: 0 auto; padding: 28px 20px 64px; }
-  header { display:flex; align-items:center; justify-content:flex-end; gap:20px; margin-bottom:34px; }
-  nav { display:flex; gap:8px; flex-wrap:wrap; } nav a { color:var(--muted); text-decoration:none; padding:8px 11px; border-radius:9px; font-size:13px; } nav a:hover, nav a[aria-current="page"] { background:var(--soft); color:#4435df; }
-  h1 { font-size:clamp(30px,5vw,44px); line-height:1.05; letter-spacing:-.045em; margin:0 0 10px; }
-  .sub { color:var(--muted); margin:0 0 24px; font-size:15px; }
-  .card { background:rgba(255,255,255,.78); border:1px solid var(--line); border-radius:18px; padding:22px; margin-bottom:16px; box-shadow:var(--shadow); backdrop-filter:blur(18px); }
-  .entry { border-top:1px solid #eef0f4; padding: 10px 0; }
-  .entry:first-child { border-top:0; }
-  .tag { font-weight:700; font-family: ui-monospace, monospace; font-size: 13px; }
-  .text { color:#5b6472; font-size: 13px; margin: 2px 0 6px; }
-  audio { width: 100%; }
-  .votes { display:flex; gap:8px; margin-top:6px; flex-wrap: wrap; align-items:center; }
-  button { min-height:42px; font:inherit; font-size:13px; padding:7px 12px; border-radius:9px; border:1px solid var(--line); background:#fff; cursor:pointer; }
-  button:hover { border-color:var(--accent); color:var(--accent); } button.picked { background:var(--accent); color:#fff; border-color:var(--accent); }
-  .count { font-size:12px; color:#5b6472; }
-  .empty { color:#5b6472; }
-  .empty-state h2 { margin:0 0 6px; font-size:19px; }
-  .empty-state p { margin:6px 0; }
-  .motion-toggle { min-height:38px; padding:7px 10px; font-size:12px; white-space:nowrap; border-radius:9px; border:1px solid var(--line); background:rgba(255,255,255,.8); color:var(--ink); cursor:pointer; }
-  a { color:var(--accent); } :is(button,a):focus-visible { outline:3px solid rgba(91,75,255,.35); outline-offset:2px; }
-  @media (max-width:600px) { body::before, body::after { filter:blur(48px); } main { padding:20px 14px 48px; } header { align-items:stretch; flex-direction:column; margin-bottom:28px; } nav { width:100%; } nav a { flex:1; text-align:center; } .motion-toggle { align-self:flex-end; } .card { padding:17px; } }
-</style>
+<title>Tag Atlas | Sarvam Voiceover Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/studio.css">
 </head>
 <body>
-<main>
-  <header>
-    <nav aria-label="Primary navigation"><a href="/">Studio</a><a href="/songs">Song mode</a><a href="/atlas" aria-current="page">Tag Atlas</a></nav>
-    <button id="motionToggle" class="motion-toggle" type="button">Pause background</button>
+<a href="#page-title" class="skip-link visually-hidden">Skip to main content</a>
+
+<div class="page-shell">
+  <header class="site-header">
+    <a class="brand-lockup" href="/">
+      <svg class="brand-emblem" viewBox="0 0 64 64" aria-hidden="true" fill="none">
+        <g stroke="#b87d52" stroke-width="1.35">
+          <polygon points="32,5 54,18 54,46 32,59 10,46 10,18" opacity="0.72"/>
+          <polygon points="32,9 51,28 32,55 13,28" opacity="0.45"/>
+          <circle cx="32" cy="32" r="18" stroke="#9e5a36" opacity="0.65"/>
+        </g>
+        <path d="M21 32c0-4.2 3.3-7 6.8-7 4 0 5.9 3.6 8.4 7 2.5 3.4 4.4 7 8.4 7 3.5 0 6.8-2.8 6.8-7s-3.3-7-6.8-7c-4 0-5.9 3.6-8.4 7-2.5 3.4-4.4 7-8.4 7-3.5 0-6.8-2.8-6.8-7Z" stroke="#6f361f" stroke-width="2.1" transform="translate(-4.2 0)"/>
+      </svg>
+      <span class="brand-text">
+        <span class="brand-title">SARVAM //</span>
+        <span class="brand-subtitle">VOICEOVER STUDIO 2026</span>
+      </span>
+    </a>
+
+    <nav class="pill-nav" aria-label="Primary">
+      <a href="/">Studio</a>
+      <a href="/songs">Song Mode</a>
+      <a href="/atlas" aria-current="page">Tag Atlas</a>
+      <a href="/#workspace-section">Workspaces</a>
+      <a href="/#feedbackDialog">Feedback</a>
+    </nav>
+
+    <div class="header-meta">
+      <div class="live-badge">
+        <span>TAG ATLAS //</span>
+        <span>LISTENING LAB</span>
+      </div>
+      <div class="avatar-stack" aria-hidden="true">
+        <span class="avatar-chip avatar-chip--1">S</span>
+        <span class="avatar-chip avatar-chip--2">A</span>
+        <span class="avatar-chip avatar-chip--3">V</span>
+      </div>
+      <a href="/" class="btn btn-cta-gold">OPEN STUDIO →</a>
+      <button id="motionToggle" class="ghost motion-toggle" type="button">Pause motion</button>
+    </div>
   </header>
-  <h1>Tag Atlas</h1>
-  <p class="sub">Listen to the same expressive tags across languages and vote on what you hear. Votes are saved to your active workspace in the <a href="/">studio</a>.</p>
-  <div id="out" class="empty">Loading…</div>
-</main>
+
+  <main id="main-content">
+    <section class="hero-grid hero-grid--compact" aria-labelledby="page-title">
+      <div class="hero-copy">
+        <p class="eyebrow">03 // EXPRESSIVE TAG BENCHMARK</p>
+        <h1 id="page-title" class="hero-title hero-title--compact" tabindex="-1">COMPARE EVERY TAG<br>ACROSS LANGUAGES.</h1>
+        <p class="hero-lead">Listen to the same expressive tags across Indian languages and vote on what you hear. Votes are saved to your active workspace in the <a href="/">studio</a>.</p>
+      </div>
+
+      <aside class="mini-stage-card" aria-label="Evaluation verdicts">
+        <p class="eyebrow" style="margin-bottom:6px;">EVALUATION MATRIX //</p>
+        <p class="account-copy" style="margin-bottom:8px;">Every clip tests one neutral sentence rendered with <span id="atlasTtsModel">Bulbul (latest TTS model)</span> and an expressive audio tag across languages.</p>
+        <div class="mini-stage-pills">
+          <span class="tag-chip tag-chip--accent">Heard it</span>
+          <span class="tag-chip">Ignored</span>
+          <span class="tag-chip">Leaked (tag spoken)</span>
+        </div>
+      </aside>
+    </section>
+
+    <div id="out" class="empty" aria-live="polite">Loading…</div>
+  </main>
+
+  <footer class="site-footer">
+    <span>Built for the Sarvam Year-End Hackathon · Beta Testers track</span>
+    <span><a href="/#feedbackDialog">Share feedback</a> · <a href="/">Studio</a> · <a href="/songs">Song mode</a></span>
+  </footer>
+</div>
+
+<script src="/static/ui.js"></script>
 <script>
 const out = document.getElementById("out");
 const LABEL = {ok: "Heard it", ignored: "Ignored", leaked: "Leaked (tag spoken)"};
+const VERDICTS = ["ok", "ignored", "leaked"];
+const { escapeHtml, safeMediaUrl, requestError } = window.StudioUI;
+const pickedVerdicts = new Map();
+let refreshEpoch = 0;
 
-function esc(s) { return s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function formatCounts(v) {
+  const counts = (v && typeof v === "object") ? v : {};
+  return VERDICTS.map(k => k + ": " + (counts[k] || 0)).join(" · ");
+}
+
+async function fetchAtlasData() {
+  const response = await fetch("/api/atlas");
+  const data = (await response.json().catch(() => null)) || {};
+  if (!response.ok) {
+    throw requestError(response.status, data.detail);
+  }
+  return data;
+}
+
+async function refreshCounts() {
+  const epoch = ++refreshEpoch;
+  try {
+    const data = await fetchAtlasData();
+    if (epoch !== refreshEpoch) return;
+    const votesMap = (data.votes && typeof data.votes === "object") ? data.votes : {};
+    out.querySelectorAll(".entry").forEach(row => {
+      const countEl = row.querySelector(".count");
+      if (countEl) countEl.textContent = formatCounts(votesMap[row.dataset.id]);
+    });
+  } catch (_) {}
+}
 
 async function load() {
+  const epoch = ++refreshEpoch;
   try {
-    const response = await fetch("/api/atlas");
-    if (!response.ok) throw new Error("The Tag Atlas could not be loaded (HTTP " + response.status + ").");
-    const data = await response.json();
+    const data = await fetchAtlasData();
+    if (epoch !== refreshEpoch) return;
     if (!Array.isArray(data.entries) || !data.entries.length) {
       out.className = "card empty-state";
-      out.innerHTML = "<h2>Listening samples are not ready</h2><p>Tag Atlas needs voice samples from Sarvam AI before people can compare tags.</p><p>Ask the project maintainer to prepare the samples. Generating them requires API access and may use credits.</p><a href=\"/\">Return to Studio</a>";
+      out.innerHTML = "<h2>Listening samples are not ready</h2><p>Tag Atlas needs voice samples from Sarvam AI before people can compare tags.</p><p>Ask the project maintainer to prepare the samples. Generating them requires API access and may use credits.</p><a class=\"btn ghost\" href=\"/\">Return to Studio</a>";
       return;
     }
-    out.className = "";
-    const byLang = {};
+    out.className = "workbench-stack";
+    const byLang = Object.create(null);
     for (const entry of data.entries) {
+      if (!entry || typeof entry.language_code !== "string") continue;
       if (!byLang[entry.language_code]) byLang[entry.language_code] = [];
       byLang[entry.language_code].push(entry);
     }
+    const votesMap = (data.votes && typeof data.votes === "object") ? data.votes : Object.create(null);
 
     out.innerHTML = Object.entries(byLang).map(([lang, entries]) => `
-    <div class="card">
-      <h3 style="margin:0 0 4px">${lang}</h3>
+    <section class="card">
+      <div class="section-head">
+        <h2 class="section-title">${escapeHtml(lang)}</h2>
+        <span class="tag-chip">${entries.length} samples</span>
+      </div>
       ${entries.map(e => {
-        const v = data.votes[e.id] || {};
-        return `<div class="entry" data-id="${e.id}">
-          <div class="tag">${esc(e.tag)}</div>
-          <div class="text">${esc(e.text)}</div>
-          <audio controls preload="none" src="${e.audio_file}"></audio>
-          <div class="votes">
-            ${["ok","ignored","leaked"].map(k => `<button data-v="${k}">${LABEL[k]}</button>`).join("")}
-            <span class="count">${["ok","ignored","leaked"].map(k => (k + ": " + (v[k] || 0))).join(" · ")}</span>
+        const v = votesMap[e.id];
+        const mediaUrl = safeMediaUrl(e.audio_file);
+        const picked = pickedVerdicts.get(e.id);
+        const audioHtml = mediaUrl
+          ? `<audio controls preload="none" src="${mediaUrl}" aria-label="${escapeHtml(lang)} ${escapeHtml(e.tag)} audio sample"></audio>`
+          : `<p class="err">Audio sample unavailable.</p>`;
+        return `<div class="entry" data-id="${escapeHtml(e.id)}">
+          <div class="tag">${escapeHtml(e.tag)}</div>
+          <div class="text">${escapeHtml(e.text)}</div>
+          ${audioHtml}
+          <div class="votes" role="group" aria-label="Verdict for ${escapeHtml(lang)} ${escapeHtml(e.tag)}">
+            ${VERDICTS.map(k => `<button class="ghost${picked === k ? " picked" : ""}" type="button" data-v="${k}" aria-pressed="${picked === k ? "true" : "false"}">${LABEL[k]}</button>`).join("")}
+            <span class="count" aria-live="polite">${formatCounts(v)}</span>
           </div>
+          <div class="vote-msg" role="status" aria-live="polite"></div>
         </div>`;
       }).join("")}
-    </div>`).join("");
+    </section>`).join("");
 
     out.querySelectorAll(".entry").forEach(row => {
-      row.querySelectorAll("button").forEach(btn => {
+      const buttons = [...row.querySelectorAll("button")];
+      const msgEl = row.querySelector(".vote-msg");
+      buttons.forEach(btn => {
         btn.onclick = async () => {
+          buttons.forEach(b => { b.disabled = true; });
+          msgEl.textContent = "";
+          msgEl.className = "vote-msg";
           try {
-            const response = await fetch("/api/atlas/vote", {method:"POST", headers:{"Content-Type":"application/json"},
-              body: JSON.stringify({entry_id: row.dataset.id, verdict: btn.dataset.v})});
-            if (!response.ok) throw new Error("Your vote could not be saved (HTTP " + response.status + ").");
-            row.querySelectorAll("button").forEach(b => b.classList.remove("picked"));
-            btn.classList.add("picked");
-            load();
+            const response = await fetch("/api/atlas/vote", {
+              method: "POST",
+              headers: {"Content-Type": "application/json"},
+              body: JSON.stringify({entry_id: row.dataset.id, verdict: btn.dataset.v})
+            });
+            const payload = (await response.json().catch(() => null)) || {};
+            if (!response.ok) {
+              throw requestError(response.status, payload.detail);
+            }
+            pickedVerdicts.set(row.dataset.id, btn.dataset.v);
+            buttons.forEach(b => {
+              const active = b === btn;
+              b.classList.toggle("picked", active);
+              b.setAttribute("aria-pressed", String(active));
+            });
+            await refreshCounts();
           } catch (error) {
-            row.querySelector(".count").textContent = error.message || "Your vote could not be saved.";
+            msgEl.textContent = error.message || "Your vote could not be saved.";
+            msgEl.className = "vote-msg err";
+          } finally {
+            buttons.forEach(b => { b.disabled = false; });
           }
         };
       });
     });
   } catch (error) {
+    if (epoch !== refreshEpoch) return;
     out.className = "card empty-state";
-    out.textContent = error.message || "The Tag Atlas could not be loaded. Please try again.";
+    out.innerHTML = `<h2>Could not load Tag Atlas</h2><p>${escapeHtml(error.message || "Please try again.")}</p><div class="clip-actions"><button id="retryAtlas" type="button">Retry</button><a class="btn ghost" href="/">Return to Studio</a></div>`;
+    const retry = document.getElementById("retryAtlas");
+    if (retry) retry.onclick = () => load();
   }
 }
 
-const motionToggle = document.getElementById("motionToggle");
-motionToggle.addEventListener("click", () => {
-  const paused = document.body.classList.toggle("motion-paused");
-  motionToggle.textContent = paused ? "Resume background" : "Pause background";
-});
-
 load();
+
+fetch("/api/health").then(r => r.ok ? r.json() : null).then(h => {
+  if (!h || !h.tts_model) return;
+  const el = document.getElementById("atlasTtsModel");
+  if (el) el.textContent = "Bulbul (" + h.tts_model + ")";
+}).catch(() => {});
 </script>
 </body>
 </html>

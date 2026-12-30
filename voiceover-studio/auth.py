@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import os
 from pathlib import Path
+import re
 import secrets
 import sqlite3
 import threading
@@ -17,6 +18,8 @@ from typing import Iterator
 DB_PATH = Path(os.getenv("SARVAM_AUTH_DB", Path(__file__).parent / "data" / "auth.sqlite3"))
 SESSION_DAYS = 30
 PASSWORD_ITERATIONS = 310_000
+_DUMMY_SALT = b"\x00" * 16
+_EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$")
 _SCHEMA_PATHS: set[str] = set()
 _SCHEMA_LOCK = threading.Lock()
 _SCHEMA = """
@@ -58,9 +61,18 @@ class AuthError(ValueError):
 def _db() -> Iterator[sqlite3.Connection]:
     database_path = DB_PATH.resolve()
     schema_key = str(database_path)
-    if schema_key not in _SCHEMA_PATHS:
+    needs_schema = (
+        schema_key not in _SCHEMA_PATHS
+        or not database_path.exists()
+        or database_path.stat().st_size == 0
+    )
+    if needs_schema:
         with _SCHEMA_LOCK:
-            if schema_key not in _SCHEMA_PATHS:
+            if (
+                schema_key not in _SCHEMA_PATHS
+                or not database_path.exists()
+                or database_path.stat().st_size == 0
+            ):
                 database_path.parent.mkdir(parents=True, exist_ok=True)
                 setup = sqlite3.connect(database_path, timeout=10)
                 try:
@@ -89,8 +101,19 @@ def _password_hash(password: str, salt: bytes | None = None) -> str:
 
 
 def _password_matches(password: str, stored: str) -> bool:
+    if not isinstance(stored, str) or ":" not in stored:
+        _password_hash(password, _DUMMY_SALT)
+        return False
     salt_hex, digest_hex = stored.split(":", 1)
-    actual = _password_hash(password, bytes.fromhex(salt_hex)).split(":", 1)[1]
+    try:
+        salt = bytes.fromhex(salt_hex)
+    except ValueError:
+        _password_hash(password, _DUMMY_SALT)
+        return False
+    if len(salt) < 16 or len(digest_hex) != 64:
+        _password_hash(password, _DUMMY_SALT)
+        return False
+    actual = _password_hash(password, salt).split(":", 1)[1]
     return hmac.compare_digest(actual, digest_hex)
 
 
@@ -105,21 +128,28 @@ def _issue_session(db: sqlite3.Connection, user_id: str, workspace_id: str) -> s
 
 def register(email: str, password: str) -> tuple[str, dict]:
     email = email.strip().lower()
-    local, separator, domain = email.partition("@")
-    if len(email) > 254 or not separator or not local or not domain or "@" in domain:
+    if (
+        len(email) > 254
+        or any(ord(c) < 32 or ord(c) == 127 for c in email)
+        or not _EMAIL_RE.fullmatch(email)
+    ):
         raise AuthError("Enter a valid email address.")
-    if len(password) < 10 or len(password) > 1024:
+    if len(password) < 10 or len(password) > 1024 or not password.strip():
         raise AuthError("Use a password with 10 to 1024 characters.")
 
+    password_digest = _password_hash(password)
     user_id, workspace_id = uuid.uuid4().hex, uuid.uuid4().hex
     now = int(time.time())
     with _db() as db:
         if db.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
             raise AuthError("An account with that email already exists.")
-        db.execute(
-            "INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
-            (user_id, email, _password_hash(password), now),
-        )
+        try:
+            db.execute(
+                "INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
+                (user_id, email, password_digest, now),
+            )
+        except sqlite3.IntegrityError as e:
+            raise AuthError("An account with that email already exists.") from e
         db.execute(
             "INSERT INTO workspaces (id, name, kind, created_at) VALUES (?, ?, 'personal', ?)",
             (workspace_id, "Personal", now),
@@ -134,17 +164,25 @@ def register(email: str, password: str) -> tuple[str, dict]:
 
 def login(email: str, password: str) -> tuple[str, dict]:
     email = email.strip().lower()
+    if not email or len(email) > 254 or not password or len(password) > 1024:
+        raise AuthError("Email or password is incorrect.")
     with _db() as db:
         row = db.execute("SELECT id, email, password_hash FROM users WHERE email = ?", (email,)).fetchone()
-        if not row or not _password_matches(password, row["password_hash"]):
+        if not row:
+            _password_hash(password, _DUMMY_SALT)
+            raise AuthError("Email or password is incorrect.")
+        if not _password_matches(password, row["password_hash"]):
             raise AuthError("Email or password is incorrect.")
         workspace = db.execute(
             "SELECT m.workspace_id FROM memberships m "
             "JOIN workspaces w ON w.id = m.workspace_id "
-            "WHERE m.user_id = ? AND m.role = 'owner' "
-            "ORDER BY CASE w.kind WHEN 'personal' THEN 0 ELSE 1 END, m.created_at LIMIT 1",
+            "WHERE m.user_id = ? "
+            "ORDER BY CASE m.role WHEN 'owner' THEN 0 ELSE 1 END, "
+            "CASE w.kind WHEN 'personal' THEN 0 ELSE 1 END, m.created_at LIMIT 1",
             (row["id"],),
         ).fetchone()
+        if not workspace:
+            raise AuthError("No active workspace is available for this account.")
         token = _issue_session(db, row["id"], workspace["workspace_id"])
     return token, {"id": row["id"], "email": row["email"]}
 
@@ -193,8 +231,8 @@ def list_workspaces(user_id: str) -> list[dict]:
 
 def create_team(user_id: str, name: str) -> dict:
     name = name.strip()
-    if not name or len(name) > 80:
-        raise AuthError("Team name must be between 1 and 80 characters.")
+    if not name or len(name) > 80 or any(ord(c) < 32 or ord(c) == 127 for c in name):
+        raise AuthError("Team name must be between 1 and 80 printable characters.")
     workspace_id = uuid.uuid4().hex
     now = int(time.time())
     with _db() as db:
@@ -206,10 +244,13 @@ def create_team(user_id: str, name: str) -> dict:
             "INSERT INTO workspaces (id, name, kind, invite_code, created_at) VALUES (?, ?, 'team', ?, ?)",
             (workspace_id, name, invite_code, now),
         )
-        db.execute(
-            "INSERT INTO memberships (user_id, workspace_id, role, created_at) VALUES (?, ?, 'owner', ?)",
-            (user_id, workspace_id, now),
-        )
+        try:
+            db.execute(
+                "INSERT INTO memberships (user_id, workspace_id, role, created_at) VALUES (?, ?, 'owner', ?)",
+                (user_id, workspace_id, now),
+            )
+        except sqlite3.IntegrityError as e:
+            raise AuthError("Account does not exist.") from e
     return {"id": workspace_id, "name": name, "kind": "team", "invite_code": invite_code, "role": "owner"}
 
 
@@ -235,7 +276,7 @@ def join_team(user_id: str, invite_code: str) -> dict:
 def activate_workspace(user_id: str, workspace_id: str) -> dict:
     with _db() as db:
         row = db.execute(
-            "SELECT w.id, w.name, w.kind, w.invite_code "
+            "SELECT w.id, w.name, w.kind, w.invite_code, m.role "
             "FROM workspaces w JOIN memberships m ON m.workspace_id = w.id "
             "WHERE w.id = ? AND m.user_id = ?",
             (workspace_id, user_id),
@@ -248,10 +289,12 @@ def activate_workspace(user_id: str, workspace_id: str) -> dict:
 def set_active_workspace(token: str, user_id: str, workspace_id: str) -> dict:
     workspace = activate_workspace(user_id, workspace_id)
     with _db() as db:
-        db.execute(
-            "UPDATE sessions SET active_workspace_id = ? WHERE token_hash = ?",
-            (workspace_id, hashlib.sha256(token.encode()).hexdigest()),
+        cur = db.execute(
+            "UPDATE sessions SET active_workspace_id = ? WHERE token_hash = ? AND user_id = ?",
+            (workspace_id, hashlib.sha256(token.encode()).hexdigest(), user_id),
         )
+        if cur.rowcount != 1:
+            raise AuthError("Session not found.")
     return workspace
 
 

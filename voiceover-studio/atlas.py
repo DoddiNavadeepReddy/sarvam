@@ -9,12 +9,16 @@ Credits: one call per (language, tag) pair, cached on disk.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
 import sarvam_client
+
+ATLAS_FILE = Path(__file__).resolve().parent / "atlas.json"
 
 SAMPLE = {
     "en-IN": "I finally finished the project I was stuck on.",
@@ -31,12 +35,25 @@ SAMPLE = {
 }
 
 
+def _entry_id(lang: str, tag: str, seen: set[str]) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", tag.lower()).strip("-") or "tag"
+    candidate = f"{lang}-{slug}"
+    if candidate in seen:
+        suffix = hashlib.sha1(tag.encode("utf-8")).hexdigest()[:4]
+        candidate = f"{candidate}-{suffix}"
+        while candidate in seen:
+            candidate += "x"
+    seen.add(candidate)
+    return candidate
+
+
 def main() -> int:
     if not sarvam_client.TAGS:
         print("SARVAM_TAGS is empty. Set it in .env to the tags from your beta access email.")
         return 1
 
     entries = []
+    seen_ids: set[str] = set()
     for lang, sentence in SAMPLE.items():
         for tag in sarvam_client.TAGS:
             text = f"{tag} {sentence}"
@@ -49,7 +66,7 @@ def main() -> int:
                 print(f"FAILED {lang} {tag}: {e}")
                 continue
             entries.append({
-                "id": f"{lang}-{tag.strip('[]<>').lower()}",
+                "id": _entry_id(lang, tag, seen_ids),
                 "language_code": lang,
                 "tag": tag,
                 "text": text,
@@ -58,8 +75,12 @@ def main() -> int:
             })
             print(f"ok  {lang:6} {tag:10} {'(cached)' if cached else ''}")
 
-    Path("atlas.json").write_text(json.dumps(entries, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"\nWrote atlas.json with {len(entries)} entries. Open /atlas and vote.")
+    if not entries:
+        print("No atlas entries were generated; leaving any existing atlas.json untouched.")
+        return 1
+
+    ATLAS_FILE.write_text(json.dumps(entries, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"\nWrote {ATLAS_FILE} with {len(entries)} entries. Open /atlas and vote.")
     return 0
 
 
