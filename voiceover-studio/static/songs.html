@@ -60,7 +60,7 @@
         <p class="hero-lead">Find timed lyrics via LRCLIB, translate across 22 Indian languages and English, and render a synchronized voiceover track in your active workspace from the <a href="/">studio</a>.</p>
       </div>
 
-      <aside class="mini-stage-card" aria-label="Song mode pipeline">
+      <div class="mini-stage-card">
         <p class="eyebrow" style="margin-bottom:6px;">SYNC PIPELINE //</p>
         <p class="account-copy" style="margin-bottom:8px;">Your personal audio file never leaves your browser—only timed text lines are translated and synthesized.</p>
         <div class="mini-stage-pills">
@@ -68,7 +68,7 @@
           <span class="tag-chip" id="songsTranslateChip">Sarvam Translate</span>
           <span class="tag-chip tag-chip--accent" id="songsTtsChip">Bulbul (Latest TTS) Sync</span>
         </div>
-      </aside>
+      </div>
     </section>
 
     <div class="workbench-stack">
@@ -80,7 +80,7 @@
         <label for="q">Song name or lyric line</label>
         <div class="row">
           <div style="flex: 2 1 260px;">
-            <input id="q" placeholder="Song name or a lyric line">
+            <input id="q" type="text" placeholder="Song name or a lyric line">
           </div>
           <div style="flex: 0 0 auto;">
             <button id="searchBtn" type="button">Search lyrics <span class="btn-index">[01]</span></button>
@@ -154,7 +154,7 @@
           </div>
           <div>
             <label for="speaker">Voice (optional)</label>
-            <input id="speaker" placeholder="voice (optional)">
+            <input id="speaker" type="text" placeholder="voice (optional)">
           </div>
         </div>
 
@@ -168,7 +168,10 @@
         <div class="tool" style="margin-top:16px;">
           <label for="songFile">Your own copy of the song (optional)</label>
           <input id="songFile" type="file" accept="audio/*">
-          <audio id="songAudio" controls></audio>
+          <figure class="audio-figure">
+            <figcaption id="songAudioCap" class="visually-hidden">Your copy of the song</figcaption>
+            <audio id="songAudio" controls aria-describedby="songAudioCap"></audio>
+          </figure>
         </div>
 
         <div id="lines" style="margin-top:14px;"></div>
@@ -317,10 +320,14 @@ $("renderBtn").onclick = async () => {
     const d = await post("/api/song/render", {lines, language_code: $("lang").value, speaker: $("speaker").value});
     if (epoch !== lineEpoch) return;
     clips = d.lines;
-    $("lines").innerHTML = clips.map(c =>
-      `<div class="line"><span class="t">${fmt(c.time)}</span> · ${escapeHtml(c.text)}<audio class="clip" preload="none" controls src="${safeMediaUrl(c.audio_file)}"></audio></div>`
-    ).join("");
-    $("playBtn").disabled = !clips.length;
+    $("lines").innerHTML = clips.map((c, i) => {
+      const mediaUrl = safeMediaUrl(c.audio_file);
+      const audioHtml = mediaUrl
+        ? `<figure class="audio-figure"><figcaption id="songLineCap-${i}" class="visually-hidden">Line ${i + 1} voiceover (${escapeHtml(fmt(c.time))})</figcaption><audio class="clip" data-index="${i}" preload="none" controls aria-describedby="songLineCap-${i}" src="${mediaUrl}"></audio></figure>`
+        : `<p class="err">Audio sample unavailable.</p>`;
+      return `<div class="line"><span class="t">${fmt(c.time)}</span> · ${escapeHtml(c.text)}${audioHtml}</div>`;
+    }).join("");
+    $("playBtn").disabled = !clips.some((c) => safeMediaUrl(c.audio_file));
     say("Rendered. Press Play in sync — start your own copy of the song first if you loaded one.", true);
   } catch (e) {
     if (epoch === lineEpoch) say(e.message);
@@ -351,11 +358,10 @@ $("playBtn").onclick = () => {
     song.currentTime = 0;
     playSafe(song);
   }
-  const clipEls = document.querySelectorAll(".clip");
   clips.forEach((c, i) => {
     const isLast = i === clips.length - 1;
     timers.push(setTimeout(() => {
-      const clip = clipEls[i];
+      const clip = $("lines").querySelector(`.clip[data-index="${i}"]`);
       if (clip) {
         if (isLast) {
           clip.addEventListener("ended", () => {

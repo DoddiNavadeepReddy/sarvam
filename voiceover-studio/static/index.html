@@ -64,20 +64,20 @@
         </div>
         <dl class="hero-metrics">
           <div class="metric-item">
-            <dd class="metric-value">23</dd>
             <dt class="metric-label">SCRIPT LANGUAGES</dt>
+            <dd class="metric-value">23</dd>
           </div>
           <div class="metric-item">
-            <dd class="metric-value">11</dd>
             <dt class="metric-label">VOICE LANGUAGES</dt>
+            <dd class="metric-value">11</dd>
           </div>
           <div class="metric-item">
-            <dd class="metric-value">8</dd>
             <dt class="metric-label">SARVAM APIS</dt>
+            <dd class="metric-value">8</dd>
           </div>
           <div class="metric-item">
-            <dd id="heroCharLimit" class="metric-value">500</dd>
             <dt class="metric-label">CHAR BEAT LIMIT</dt>
+            <dd id="heroCharLimit" class="metric-value">500</dd>
           </div>
         </dl>
       </div>
@@ -187,7 +187,7 @@
             <span class="glass-badge-sub">23 TEXT SCRIPTS</span>
           </div>
 
-          <div class="pipeline-bar" aria-label="Voiceover pipeline">
+          <div class="pipeline-bar">
             <span class="pipeline-node">Dictate · Doc AI</span>
             <span class="pipeline-arrow" aria-hidden="true">→</span>
             <span class="pipeline-node">105B · Open · Translate</span>
@@ -302,7 +302,7 @@
               <span id="authPasswordHint" class="field-hint">At least 10 characters</span>
               <div class="password-row">
                 <input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="10" enterkeyhint="done" aria-describedby="authPasswordHint" data-error="authPasswordError" required>
-                <button id="togglePassword" type="button" class="ghost password-toggle" aria-controls="authPassword" aria-pressed="false">Show</button>
+                <button id="togglePassword" type="button" class="ghost password-toggle" aria-controls="authPassword">Show</button>
               </div>
               <div id="authPasswordError" class="error-msg">
                 <span aria-hidden="true">!</span> Password must be at least 10 characters long.
@@ -311,7 +311,7 @@
           </div>
           <div class="clip-actions">
             <button id="loginBtn" type="submit" name="authAction" value="login" class="ghost">Sign in</button>
-            <button id="registerBtn" type="submit" name="authAction" value="register">Create personal account</button>
+            <button id="registerBtn" type="submit" name="authAction" value="register" formaction="/api/auth/register">Create personal account</button>
           </div>
         </form>
 
@@ -346,7 +346,7 @@
           <span class="tag-chip">23 Text Languages · 11 Voice Languages</span>
         </div>
 
-        <div class="model-stack-bar" aria-label="Sarvam models active in this studio">
+        <div class="model-stack-bar">
           <span class="model-stack-label">Active stack:</span>
           <span class="tag-chip tag-chip--accent" id="chip105b">Sarvam 105B</span>
           <span class="tag-chip" id="chipOpen">Token Factory</span>
@@ -464,7 +464,7 @@
 
   <dialog id="feedbackDialog" class="feedback-dialog" closedby="any" aria-labelledby="feedbackHeading">
     <div class="dialog-heading">
-      <h1 id="feedbackHeading">Share feedback</h1>
+      <h2 id="feedbackHeading">Share feedback</h2>
       <button id="closeFeedback" class="ghost close" type="button" aria-label="Close feedback form">×</button>
     </div>
     <p class="feedback-copy">Tell us what worked or what we should improve. Your message is saved for the project team and is not shown in a public report.</p>
@@ -477,7 +477,7 @@
       </select>
       <label for="feedbackMessage">Your feedback <span aria-hidden="true">*</span></label>
       <span id="feedbackHelp" class="field-hint">Please do not include passwords, API keys, or other private information.</span>
-      <textarea id="feedbackMessage" name="message" minlength="5" maxlength="2000" aria-describedby="feedbackHelp" data-error="feedbackError" required autofocus></textarea>
+      <textarea id="feedbackMessage" name="message" minlength="5" maxlength="2000" aria-describedby="feedbackHelp" data-error="feedbackError" required></textarea>
       <div id="feedbackError" class="error-msg">
         <span aria-hidden="true">!</span> Enter at least 5 characters of feedback.
       </div>
@@ -490,7 +490,7 @@
 
   <footer class="site-footer">
     <span>Built for the Sarvam Year-End Hackathon · Beta Testers track</span>
-    <span><a id="openFeedback" href="#feedbackDialog">Share feedback</a> · <a href="/atlas">Tag Atlas</a> · <a href="/songs">Song mode</a></span>
+    <span><button id="openFeedback" type="button" class="link-btn">Share feedback</button> · <a href="/atlas">Tag Atlas</a> · <a href="/songs">Song mode</a></span>
   </footer>
 </div>
 
@@ -631,6 +631,7 @@ async function accountAction(buttons, loadingText, action, options = {}) {
   try {
     await action();
     await loadAccount(options);
+    if (options.onSuccess) options.onSuccess();
   } catch (e) {
     if (options.onError) options.onError(e);
     if (e && (e.status === 401 || /\(401\)|expired|sign in/i.test(String(e.message || "")))) {
@@ -650,7 +651,8 @@ function drawBeats() {
     d.className = "beat";
     d.innerHTML = `
       <div class="meta"><span>Beat ${i + 1}</span><span class="count"></span></div>
-      <textarea data-i="${i}" rows="2"></textarea>
+      <label for="beatText-${i}" class="visually-hidden">Beat ${i + 1} text</label>
+      <textarea id="beatText-${i}" data-i="${i}" rows="2"></textarea>
       <div class="clip-actions">
         <button class="ghost prismBtn" type="button">Suggest tag with Sarvam Prism</button>
         <button class="ghost applyTagBtn" type="button" hidden></button>
@@ -719,25 +721,38 @@ function drawClips() {
     const mediaUrl = safeMediaUrl(c.audio_file);
     const d = document.createElement("div");
     d.className = "beat";
+    const audioBlock = mediaUrl
+      ? `<figure class="audio-figure">
+          <figcaption id="clipCap-${i}" class="visually-hidden">Beat ${i + 1} audio</figcaption>
+          <audio controls aria-describedby="clipCap-${i}" src="${mediaUrl}"></audio>
+        </figure>`
+      : `<p class="err">Audio sample unavailable.</p>`;
+    const downloadLink = mediaUrl
+      ? `<a href="${mediaUrl}" download aria-label="Download audio (Beat ${i + 1})">Download audio</a>`
+      : "";
     d.innerHTML = `
       <div class="meta"><span>Beat ${i + 1} · ${escapeHtml(c.language_code)}${c.from_cache ? " · cached" : ""}</span><span>${Number(c.chars) || 0} chars</span></div>
       <div class="text" style="margin-top:6px">${escapeHtml(c.text)}</div>
-      <audio controls src="${mediaUrl}"></audio>
+      ${audioBlock}
       <div class="clip-actions">
-        <a href="${mediaUrl}" download>Download audio</a>
+        ${downloadLink}
         <button class="ghost roundtripBtn" type="button">Check with Saaras</button>
-        <button class="ghost flagBtn" type="button">Flag this line</button>
+        <button class="ghost flagBtn" type="button" aria-expanded="false">Flag this line</button>
       </div>
       <div class="roundtripResult result" aria-live="polite"></div>
       <div class="flagbox">
-        <label>What went wrong?</label>
-        <select class="issue">${ISSUES.map(x => `<option>${escapeHtml(x)}</option>`).join("")}</select>
-        <label>What did you hear? (one line)</label>
-        <input class="note" type="text" maxlength="2000" placeholder="e.g. the [LAUGH] tag was read out as a word">
-        <div class="row"><button class="saveFlag" type="button">Save flag</button><span class="flagMsg"></span></div>
+        <label for="clipIssue-${i}">What went wrong?</label>
+        <select id="clipIssue-${i}" class="issue">${ISSUES.map(x => `<option>${escapeHtml(x)}</option>`).join("")}</select>
+        <label for="clipNote-${i}">What did you hear? (one line)</label>
+        <input id="clipNote-${i}" class="note" type="text" maxlength="2000" placeholder="e.g. the [LAUGH] tag was read out as a word">
+        <div class="row"><button class="saveFlag" type="button">Save flag</button><span class="flagMsg" role="status" aria-live="polite"></span></div>
       </div>`;
     const fb = d.querySelector(".flagbox");
-    d.querySelector(".flagBtn").onclick = () => fb.classList.toggle("open");
+    const flagBtn = d.querySelector(".flagBtn");
+    flagBtn.onclick = () => {
+      const isOpen = fb.classList.toggle("open");
+      flagBtn.setAttribute("aria-expanded", String(isOpen));
+    };
     d.querySelector(".roundtripBtn").onclick = async () => {
       const result = d.querySelector(".roundtripResult");
       const button = d.querySelector(".roundtripBtn");
@@ -929,7 +944,6 @@ $("togglePassword").addEventListener("click", () => {
   const visible = input.type === "text";
   input.type = visible ? "password" : "text";
   $("togglePassword").textContent = visible ? "Show" : "Hide";
-  $("togglePassword").setAttribute("aria-pressed", String(!visible));
 });
 
 $("authForm").addEventListener("submit", (event) => {
@@ -942,14 +956,27 @@ $("authForm").addEventListener("submit", (event) => {
       email: $("authEmail").value,
       password: $("authPassword").value
     });
-    $("authPassword").value = "";
-    $("authPassword").classList.remove("user-valid-fallback", "user-invalid-fallback");
+    $("authForm").reset();
+    $("authPassword").type = "password";
+    $("togglePassword").textContent = "Show";
+  }, {
+    onSuccess: () => {
+      if (!$("signedInPanel").hidden) $("workspaceSelect").focus();
+    }
   });
 });
 
 $("logoutBtn").onclick = () => accountAction($("logoutBtn"), "Signing out…", async () => {
   await post("/api/auth/logout", {});
-}, {preserveScript: false});
+  $("authForm").reset();
+  $("authPassword").type = "password";
+  $("togglePassword").textContent = "Show";
+}, {
+  preserveScript: false,
+  onSuccess: () => {
+    if (!$("authForm").hidden) $("authEmail").focus();
+  }
+});
 
 $("createTeamBtn").onclick = () => accountAction($("createTeamBtn"), "Creating team workspace…", async () => {
   const name = $("teamName").value.trim();
@@ -1003,6 +1030,9 @@ if (window.location.hash === "#feedbackDialog" || window.location.hash === "#fee
 
 feedbackDialog.addEventListener("close", () => {
   feedbackDialog.returnValue = "";
+  if (!document.activeElement || document.activeElement === document.body) {
+    $("page-title").focus();
+  }
 });
 
 $("feedbackForm").addEventListener("submit", async (event) => {

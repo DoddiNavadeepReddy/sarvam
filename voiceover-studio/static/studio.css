@@ -315,7 +315,7 @@ body.motion-paused .wave-motion {
   background: #ffffff;
   color: var(--ink);
   font-weight: 600;
-  border-color: rgba(210, 198, 184, 0.65);
+  border-color: var(--line-strong);
   box-shadow: 0 3px 10px rgba(34, 25, 16, 0.08);
 }
 
@@ -428,7 +428,7 @@ button.ghost,
 .btn.ghost {
   background: rgba(255, 252, 247, 0.88);
   color: var(--ink);
-  border: 1px solid rgba(173, 134, 108, 0.56);
+  border: 1px solid var(--line-strong);
   box-shadow: 0 4px 14px rgba(42, 31, 20, 0.05);
 }
 
@@ -536,7 +536,7 @@ button:disabled {
 
 .metric-item {
   display: flex;
-  flex-direction: column;
+  flex-direction: column-reverse;
   gap: 3px;
 }
 
@@ -1116,6 +1116,10 @@ textarea {
   font-weight: 700;
 }
 
+.audio-figure {
+  margin: 0;
+}
+
 audio {
   width: 100%;
   margin-block-start: 10px;
@@ -1146,6 +1150,10 @@ audio {
 }
 
 .clip-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 32px;
+  padding: 4px 8px;
   font-size: 0.85rem;
   font-weight: 700;
   color: var(--accent);
@@ -1258,7 +1266,7 @@ button.picked:hover:not(:disabled) {
   gap: 16px;
 }
 
-.dialog-heading h1 {
+.dialog-heading h2 {
   font-family: var(--font-serif);
   font-size: 1.75rem;
   font-weight: 500;
@@ -1300,8 +1308,33 @@ a {
   color: var(--accent);
 }
 
-.site-footer a {
+.site-footer a,
+.site-footer .link-btn {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 28px;
+  padding: 4px 6px;
   font-weight: 600;
+}
+
+.site-footer .link-btn {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  box-shadow: none;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  text-decoration: underline;
+  transform: none;
+}
+
+.site-footer .link-btn:hover:not(:disabled) {
+  background: rgba(161, 70, 39, 0.08);
+  color: var(--ink);
+  box-shadow: none;
+  transform: none;
 }
 
 /* Responsive Breakpoints */
@@ -1387,16 +1420,34 @@ a {
   .btn,
   .btn.ghost,
   button,
-  button.ghost {
+  button.ghost,
+  .pill-nav .nav-pill-btn {
     border: 1px solid ButtonText;
     background: ButtonFace;
     color: ButtonText;
   }
+  .site-footer .link-btn {
+    border: 1px solid transparent;
+    background: Canvas;
+    color: LinkText;
+  }
+  .site-footer .link-btn:hover:not(:disabled) {
+    border-color: Highlight;
+    background: Canvas;
+    color: Highlight;
+  }
   .btn:hover:not(:disabled),
   .btn.ghost:hover:not(:disabled),
   button:hover:not(:disabled),
-  button.ghost:hover:not(:disabled) {
+  button.ghost:hover:not(:disabled),
+  .pill-nav .nav-pill-btn:hover:not(:disabled) {
     border-color: Highlight;
+  }
+  .btn:hover:not(:disabled):not(:focus-visible),
+  .btn.ghost:hover:not(:disabled):not(:focus-visible),
+  button:hover:not(:disabled):not(:focus-visible),
+  button.ghost:hover:not(:disabled):not(:focus-visible),
+  .pill-nav .nav-pill-btn:hover:not(:disabled):not(:focus-visible) {
     outline: 1px solid Highlight;
   }
   button:disabled,
@@ -1415,7 +1466,7 @@ a {
     color: HighlightText;
     border-color: Highlight;
   }
-  :is(button, button.ghost, .btn, .btn.ghost, input, select, textarea, a):focus-visible,
+  :is(button, button.ghost, .btn, .btn.ghost, .site-footer .link-btn, .pill-nav .nav-pill-btn, input, select, textarea, a):focus-visible,
   .pill-nav a:focus-visible {
     outline: 3px solid Highlight;
     outline-offset: 3px;

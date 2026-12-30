@@ -118,6 +118,28 @@ def test_stale_cookie_does_not_fall_back_to_guest_and_workspace_validation(monke
     me = client.get("/api/auth/me")
     assert me.status_code == 200 and me.json()["authenticated"] is False
 
+
+def test_auth_endpoints_accept_form_encoded_fallback(monkeypatch, tmp_path):
+    _use_temporary_storage(monkeypatch, tmp_path)
+    import app as app_module
+
+    client = TestClient(app_module.app)
+    reg = client.post(
+        "/api/auth/register",
+        data={"email": "form@example.com", "password": "valid password 1"},
+    )
+    assert reg.status_code == 200
+    assert reg.json()["user"]["email"] == "form@example.com"
+
+    client.cookies.clear()
+    login_resp = client.post(
+        "/api/auth/login",
+        data={"email": "form@example.com", "password": "valid password 1"},
+    )
+    assert login_resp.status_code == 200
+    assert login_resp.json()["user"]["email"] == "form@example.com"
+
+
     # Numeric/invalid workspace IDs rejected cleanly by store._workspace_path
     with pytest.raises(ValueError):
         store._workspace_path(store.CLIPS, 123)  # type: ignore[arg-type]

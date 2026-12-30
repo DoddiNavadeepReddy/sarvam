@@ -16,7 +16,7 @@ import uuid
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from starlette.concurrency import run_in_threadpool
 from typing import Literal
 import sarvam_client  # loads .env before auth/store read env vars
@@ -319,8 +319,27 @@ def _set_session_cookie(response: Response, request: Request, token: str) -> Non
     )
 
 
+async def _parse_auth_body(request: Request, model: type[RegisterIn] | type[LoginIn]):
+    ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if ctype in ("application/x-www-form-urlencoded", "multipart/form-data"):
+        form = await request.form()
+        raw = {k: v for k, v in form.items() if isinstance(v, str)}
+    else:
+        try:
+            raw = await request.json()
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail="Invalid JSON request body.") from e
+        if not isinstance(raw, dict):
+            raise HTTPException(status_code=422, detail="Request body must be a JSON object.")
+    try:
+        return model.model_validate(raw)
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=e.errors(include_url=False)) from e
+
+
 @app.post("/api/auth/register")
-def register(body: RegisterIn, request: Request, response: Response) -> dict:
+async def register(request: Request, response: Response) -> dict:
+    body = await _parse_auth_body(request, RegisterIn)
     try:
         token, user = auth.register(body.email, body.password)
     except auth.AuthError as e:
@@ -330,7 +349,8 @@ def register(body: RegisterIn, request: Request, response: Response) -> dict:
 
 
 @app.post("/api/auth/login")
-def login(body: LoginIn, request: Request, response: Response) -> dict:
+async def login(request: Request, response: Response) -> dict:
+    body = await _parse_auth_body(request, LoginIn)
     try:
         token, user = auth.login(body.email, body.password)
     except auth.AuthError as e:

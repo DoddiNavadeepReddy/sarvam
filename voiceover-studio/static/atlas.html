@@ -60,7 +60,7 @@
         <p class="hero-lead">Listen to the same expressive tags across Indian languages and vote on what you hear. Votes are saved to your active workspace in the <a href="/">studio</a>.</p>
       </div>
 
-      <aside class="mini-stage-card" aria-label="Evaluation verdicts">
+      <div class="mini-stage-card">
         <p class="eyebrow" style="margin-bottom:6px;">EVALUATION MATRIX //</p>
         <p class="account-copy" style="margin-bottom:8px;">Every clip tests one neutral sentence rendered with <span id="atlasTtsModel">Bulbul (latest TTS model)</span> and an expressive audio tag across languages.</p>
         <div class="mini-stage-pills">
@@ -68,10 +68,10 @@
           <span class="tag-chip">Ignored</span>
           <span class="tag-chip">Leaked (tag spoken)</span>
         </div>
-      </aside>
+      </div>
     </section>
 
-    <div id="out" class="empty" aria-live="polite">Loading…</div>
+    <div id="out" class="empty"><p role="status" style="margin:0;">Loading…</p></div>
   </main>
 
   <footer class="site-footer">
@@ -135,18 +135,19 @@ async function load() {
     }
     const votesMap = (data.votes && typeof data.votes === "object") ? data.votes : Object.create(null);
 
-    out.innerHTML = Object.entries(byLang).map(([lang, entries]) => `
-    <section class="card">
+    out.innerHTML = Object.entries(byLang).map(([lang, entries], langIdx) => `
+    <article class="card">
       <div class="section-head">
         <h2 class="section-title">${escapeHtml(lang)}</h2>
         <span class="tag-chip">${entries.length} samples</span>
       </div>
-      ${entries.map(e => {
+      ${entries.map((e, entryIdx) => {
         const v = votesMap[e.id];
         const mediaUrl = safeMediaUrl(e.audio_file);
         const picked = pickedVerdicts.get(e.id);
+        const capId = `atlasCap-${langIdx}-${entryIdx}`;
         const audioHtml = mediaUrl
-          ? `<audio controls preload="none" src="${mediaUrl}" aria-label="${escapeHtml(lang)} ${escapeHtml(e.tag)} audio sample"></audio>`
+          ? `<figure class="audio-figure"><figcaption id="${capId}" class="visually-hidden">${escapeHtml(lang)} ${escapeHtml(e.tag)} audio sample</figcaption><audio controls preload="none" aria-describedby="${capId}" src="${mediaUrl}"></audio></figure>`
           : `<p class="err">Audio sample unavailable.</p>`;
         return `<div class="entry" data-id="${escapeHtml(e.id)}">
           <div class="tag">${escapeHtml(e.tag)}</div>
@@ -159,7 +160,7 @@ async function load() {
           <div class="vote-msg" role="status" aria-live="polite"></div>
         </div>`;
       }).join("")}
-    </section>`).join("");
+    </article>`).join("");
 
     out.querySelectorAll(".entry").forEach(row => {
       const buttons = [...row.querySelectorAll("button")];
@@ -198,7 +199,7 @@ async function load() {
   } catch (error) {
     if (epoch !== refreshEpoch) return;
     out.className = "card empty-state";
-    out.innerHTML = `<h2>Could not load Tag Atlas</h2><p>${escapeHtml(error.message || "Please try again.")}</p><div class="clip-actions"><button id="retryAtlas" type="button">Retry</button><a class="btn ghost" href="/">Return to Studio</a></div>`;
+    out.innerHTML = `<div role="alert"><h2>Could not load Tag Atlas</h2><p>${escapeHtml(error.message || "Please try again.")}</p></div><div class="clip-actions"><button id="retryAtlas" type="button">Retry</button><a class="btn ghost" href="/">Return to Studio</a></div>`;
     const retry = document.getElementById("retryAtlas");
     if (retry) retry.onclick = () => load();
   }
